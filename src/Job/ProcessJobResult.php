@@ -1,0 +1,73 @@
+<?php
+declare(strict_types=1);
+
+namespace Tabula17\Satelles\Traditio\Job;
+
+use Tabula17\Satelles\Traditio\Exception\JobException;
+use Tabula17\Satelles\Utilis\Job\AbstractJobResult;
+
+final class ProcessJobResult extends AbstractJobResult
+{
+    public function __construct(
+        public readonly string  $jobId,
+        public readonly bool    $success,
+        public readonly string  $outputType,
+        public readonly ?string $outputFile = null,
+        public readonly ?array  $outputData = null,
+        public readonly ?string $errorMessage = null,
+        public readonly float   $durationMs = 0.0,
+    )
+    {
+        parent::__construct();
+    }
+
+    public static function success(string $jobId, string $outputType, ?string $outputFile = null, ?array $outputData = null, float $durationMs = 0.0): self
+    {
+        return new self(jobId: $jobId, success: true, outputType: $outputType, outputFile: $outputFile, outputData: $outputData, durationMs: $durationMs);
+    }
+
+    public static function failure(string $jobId, string $message, float $durationMs = 0.0): self
+    {
+        return new self(jobId: $jobId, success: false, outputType: AbstractProcessJob::OUTPUT_NONE, errorMessage: $message, durationMs: $durationMs);
+    }
+
+    public function hasFile(): bool
+    {
+        return $this->outputFile !== null && file_exists($this->outputFile);
+    }
+
+    public function hasData(): bool
+    {
+        return $this->outputData !== null;
+    }
+
+    public function isVoid(): bool
+    {
+        return $this->outputType === AbstractProcessJob::OUTPUT_NONE;
+    }
+
+    public function validate(): void
+    {
+        if (empty($this->jobId)) {
+            throw new JobException('jobId no puede estar vacío');
+        }
+    }
+
+    public function toArray(): array
+    {
+        return [
+            'job_id' => $this->jobId,
+            'success' => $this->success,
+            'output_type' => $this->outputType,
+            'output_file' => $this->outputFile,
+            'output_data' => $this->outputData,
+            'error_message' => $this->errorMessage,
+            'duration_ms' => $this->durationMs,
+        ];
+    }
+
+    public function jsonSerialize(): array
+    {
+        return $this->toArray();
+    }
+}
