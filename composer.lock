@@ -63,12 +63,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/Tabula17/satelles-utilis-proelio.git",
-                "reference": "24b4644677f772cfa199f599431fc3c92718f947"
+                "reference": "c0ead0e802af0609f465428cb686ee3921e0ef0c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Tabula17/satelles-utilis-proelio/zipball/24b4644677f772cfa199f599431fc3c92718f947",
-                "reference": "24b4644677f772cfa199f599431fc3c92718f947",
+                "url": "https://api.github.com/repos/Tabula17/satelles-utilis-proelio/zipball/c0ead0e802af0609f465428cb686ee3921e0ef0c",
+                "reference": "c0ead0e802af0609f465428cb686ee3921e0ef0c",
                 "shasum": "",
                 "mirrors": [
                     {
@@ -124,7 +124,7 @@
                 "source": "https://github.com/Tabula17/satelles-utilis-proelio/tree/main",
                 "issues": "https://github.com/Tabula17/satelles-utilis-proelio/issues"
             },
-            "time": "2026-06-26T15:19:06+00:00"
+            "time": "2026-07-07T13:19:43+00:00"
         }
     ],
     "packages-dev": [
@@ -195,16 +195,15 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/nikic/PHP-Parser.git",
-                "reference": "50f0d9c9d0e3cff1163c959c50aaaaa4a7115f08"
+                "reference": "044a6a392ff8ad0d61f14370a5fbbd0a0107152f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/50f0d9c9d0e3cff1163c959c50aaaaa4a7115f08",
-                "reference": "50f0d9c9d0e3cff1163c959c50aaaaa4a7115f08",
+                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/044a6a392ff8ad0d61f14370a5fbbd0a0107152f",
+                "reference": "044a6a392ff8ad0d61f14370a5fbbd0a0107152f",
                 "shasum": ""
             },
             "require": {
-                "ext-ctype": "*",
                 "ext-json": "*",
                 "ext-tokenizer": "*",
                 "php": ">=7.4"
@@ -246,7 +245,7 @@
                 "issues": "https://github.com/nikic/PHP-Parser/issues",
                 "source": "https://github.com/nikic/PHP-Parser/tree/master"
             },
-            "time": "2026-02-26T13:20:22+00:00"
+            "time": "2026-07-04T14:30:18+00:00"
         },
         {
             "name": "phar-io/manifest",
@@ -694,20 +693,20 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sebastianbergmann/phpunit.git",
-                "reference": "6d45d80b11ef22b1f39b504e11737fa3cf1e9a5f"
+                "reference": "0e8c1d19cea35ad97d4887f363d07c78e30fbf06"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/6d45d80b11ef22b1f39b504e11737fa3cf1e9a5f",
-                "reference": "6d45d80b11ef22b1f39b504e11737fa3cf1e9a5f",
+                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/0e8c1d19cea35ad97d4887f363d07c78e30fbf06",
+                "reference": "0e8c1d19cea35ad97d4887f363d07c78e30fbf06",
                 "shasum": ""
             },
             "require": {
                 "ext-dom": "*",
+                "ext-filter": "*",
                 "ext-json": "*",
                 "ext-libxml": "*",
                 "ext-mbstring": "*",
-                "ext-xml": "*",
                 "ext-xmlwriter": "*",
                 "myclabs/deep-copy": "^1.13.4",
                 "phar-io/manifest": "^2.0.4",
@@ -779,7 +778,7 @@
                     "type": "other"
                 }
             ],
-            "time": "2026-06-25T20:44:03+00:00"
+            "time": "2026-07-06T14:50:35+00:00"
         },
         {
             "name": "sebastian/cli-parser",

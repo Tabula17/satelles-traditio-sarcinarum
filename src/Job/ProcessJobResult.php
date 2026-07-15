@@ -9,7 +9,7 @@ use Tabula17\Satelles\Utilis\Job\AbstractJobResult;
 final class ProcessJobResult extends AbstractJobResult
 {
     public function __construct(
-        public readonly string  $jobId,
+        string                  $jobId,
         public readonly bool    $success,
         public readonly string  $outputType,
         public readonly ?string $outputFile = null,
@@ -18,6 +18,7 @@ final class ProcessJobResult extends AbstractJobResult
         public readonly float   $durationMs = 0.0,
     )
     {
+        $this->jobId = $jobId;
         parent::__construct();
     }
 
