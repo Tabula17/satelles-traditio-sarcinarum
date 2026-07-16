@@ -21,16 +21,16 @@ use Tabula17\Satelles\Utilis\Job\AbstractJob;
  */
 abstract class AbstractProcessJob extends AbstractJob
 {
-    public const MODE_SYNC = 'sync';
-    public const MODE_ASYNC = 'async';
-    public const OUTPUT_FILE = 'file';
-    public const OUTPUT_JSON = 'json';
-    public const OUTPUT_NONE = 'none';
+    public const string MODE_SYNC = 'sync';
+    public const string MODE_ASYNC = 'async';
+    public const string OUTPUT_FILE = 'file';
+    public const string OUTPUT_JSON = 'json';
+    public const string OUTPUT_NONE = 'none';
 
     public ProcessJobStatus $status = ProcessJobStatus::PENDING;
     public int $attempts = 0;
-    public int $maxAttempts = 3;
-    public int $priority = 0;
+    // public int $maxAttempts = 3;
+    //public int $priority = 0;
 
     public function __construct(
         public readonly array  $params = [],
@@ -38,6 +38,8 @@ abstract class AbstractProcessJob extends AbstractJob
         public readonly string $mode = self::MODE_SYNC,
         public readonly string $outputType = self::OUTPUT_FILE,
         ?string                $jobId = null,
+        public readonly int    $maxAttempts = 3,
+        public readonly int    $priority = 0,
     )
     {
         $this->jobId = $jobId ?? sprintf('job_%s', bin2hex(random_bytes(12)));
@@ -113,16 +115,17 @@ abstract class AbstractProcessJob extends AbstractJob
 
     public function withPriority(int $priority): static
     {
-        $c = clone $this;
-        $c->priority = $priority;
-        return $c;
+        return clone($this, [
+            "priority" => $priority
+        ]);
     }
 
     public function withMaxAttempts(int $maxAttempts): static
     {
-        $c = clone $this;
-        $c->maxAttempts = $maxAttempts;
-        return $c;
+        return clone($this, [
+            "maxAttempts" => $maxAttempts,
+            "attempts" => 0
+        ]);
     }
 
     public function toArray(): array

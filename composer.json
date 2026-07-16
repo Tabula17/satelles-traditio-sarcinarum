@@ -12,7 +12,7 @@
   "minimum-stability": "dev",
   "require": {
     "xvii/satelles-utilis-proelio": "@dev",
-    "php": ">=8.4",
+    "php": ">=8.5",
     "ext-swoole": ">=6.0",
     "ext-json": "*",
     "ext-posix": "*",
