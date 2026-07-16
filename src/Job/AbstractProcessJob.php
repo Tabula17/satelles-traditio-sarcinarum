@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Tabula17\Satelles\Traditio\Job;
 
 
+use ArrayAccess;
 use Tabula17\Satelles\Utilis\Job\AbstractJob;
 
 /**
@@ -33,13 +34,13 @@ abstract class AbstractProcessJob extends AbstractJob
     //public int $priority = 0;
 
     public function __construct(
-        public readonly array  $params = [],
-        public readonly array  $inputFiles = [],  // rutas locales de archivos de entrada
-        public readonly string $mode = self::MODE_SYNC,
-        public readonly string $outputType = self::OUTPUT_FILE,
-        ?string                $jobId = null,
-        public readonly int    $maxAttempts = 3,
-        public readonly int    $priority = 0,
+        public readonly array|ArrayAccess $params = [],
+        public readonly array             $inputFiles = [],  // rutas locales de archivos de entrada
+        public readonly string            $mode = self::MODE_SYNC,
+        public readonly string            $outputType = self::OUTPUT_FILE,
+        ?string                           $jobId = null,
+        public readonly int               $maxAttempts = 3,
+        public readonly int               $priority = 0,
     )
     {
         $this->jobId = $jobId ?? sprintf('job_%s', bin2hex(random_bytes(12)));
