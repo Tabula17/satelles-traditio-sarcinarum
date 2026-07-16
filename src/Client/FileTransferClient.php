@@ -6,7 +6,7 @@ namespace Tabula17\Satelles\Traditio\Client;
 
 use Swoole\Coroutine\Client;
 use Tabula17\Satelles\Traditio\Exception\TransferException;
-use Tabula17\Satelles\Traditio\Job\{AbstractProcessJob, ProcessJobResult, ProcessJobStatus};
+use Tabula17\Satelles\Traditio\Job\{AbstractProcessJob, ProcessJobOutput, ProcessJobResult, ProcessJobStatus};
 use Tabula17\Satelles\Traditio\Protocol\{FrameBuffer, Packet, PacketEncoder, PacketType};
 use Tabula17\Satelles\Traditio\Transfer\{ChunkEngine, ChecksumVerifier};
 
@@ -125,7 +125,7 @@ final class FileTransferClient
         $this->send($this->encoder->encodeProcessRequest(
             $job->jobId, $job->getJobType(), $job->params,
             array_map('basename', $job->inputFiles),
-            $job->mode, $job->outputType, $filesMeta
+            $job->mode->value, $job->outputType->value, $filesMeta
         ));
 
         // Si hay archivos, esperar PROCESS_ACCEPT y subir chunks
@@ -150,7 +150,7 @@ final class FileTransferClient
             if ($queued->type === PacketType::PROCESS_ERROR) {
                 throw new TransferException($queued->get('message'));
             }
-            return ProcessJobResult::success($job->jobId, AbstractProcessJob::OUTPUT_NONE);
+            return ProcessJobResult::success($job->jobId, ProcessJobOutput::NONE);
         }
 
         // Modo sync: esperar resultado (con posibles PROCESS_PROGRESS intermedios)
@@ -223,7 +223,7 @@ final class FileTransferClient
             if ($pkt->type === PacketType::PROCESS_RESULT) {
                 $data = $pkt->data;
                 unset($data['job_id']);
-                return ProcessJobResult::success($jobId, $data['output_type'] ?? AbstractProcessJob::OUTPUT_JSON, outputData: $data);
+                return ProcessJobResult::success($jobId, $data['output_type'] ?? ProcessJobOutput::JSON, outputData: $data);
             }
 
             // DOWNLOAD_START: resultado es un archivo
@@ -245,7 +245,7 @@ final class FileTransferClient
                 }
 
                 $this->verifier->verifyFile($destPath, $sha256);
-                return ProcessJobResult::success($jobId, AbstractProcessJob::OUTPUT_FILE, outputFile: $destPath);
+                return ProcessJobResult::success($jobId, ProcessJobOutput::FILE, outputFile: $destPath);
             }
         }
     }

@@ -10,10 +10,11 @@ use Tabula17\Satelles\Traditio\Exception\{ChecksumException, ProtocolException, 
 use Tabula17\Satelles\Traditio\Job\{AbstractProcessJob,
     ProcessJobHandlerInterface,
     ProcessJobManager,
+    ProcessJobMode,
+    ProcessJobOutput,
     ProcessJobRegistry,
     ProcessJobResult,
-    ProcessJobStatus
-};
+    ProcessJobStatus};
 use Tabula17\Satelles\Traditio\Protocol\{FrameBuffer, Packet, PacketEncoder, PacketType};
 use Tabula17\Satelles\Traditio\Transfer\{ChunkEngine, ChecksumVerifier};
 use RuntimeException;
@@ -295,8 +296,8 @@ final class FileTransferServer
         $inputFiles = (array)$packet->get('input_files', []);
         // FIX: leer metadatos de archivos (sha256 + size) enviados por el cliente
         $filesMeta = (array)$packet->get('input_files_meta', []);
-        $mode = $packet->get('mode', AbstractProcessJob::MODE_SYNC);
-        $outputType = $packet->get('output_type', AbstractProcessJob::OUTPUT_FILE);
+        $mode = $packet->get('mode', ProcessJobMode::SYNC);
+        $outputType = $packet->get('output_type', ProcessJobOutput::FILE);
         echo "[FileTransferServer] Processing job {$jobId} of type {$jobType} with params: " . json_encode($params) . "\n";
         echo "[FileTransferServer] Job {$jobId} all data: " . json_encode($packet->data) . "\n";
         // Si hay archivos de entrada, preparar recepción de chunks primero
@@ -340,8 +341,8 @@ final class FileTransferServer
     private function runJob(Server $server, int $fd, string $jobId, string $jobType, array $params, array $inputFiles, string $mode, string $outputType): void
     {
         // Construimos un job genérico anónimo para pasar al manager
-        $job = new class($params, $inputFiles, $mode, $outputType, $jobId, $jobType) extends AbstractProcessJob {
-            public function __construct(array $p, array $f, string $m, string $o, string $id, private string $type)
+        $job = new class($params, $inputFiles, ProcessJobMode::tryFrom($mode), ProcessJobOutput::tryFrom($outputType), $jobId, $jobType) extends AbstractProcessJob {
+            public function __construct(array $p, array $f, ProcessJobMode $m, ProcessJobOutput $o, string $id, private string $type)
             {
                 parent::__construct($p, $f, $m, $o, $id);
             }
@@ -358,7 +359,7 @@ final class FileTransferServer
 
         $this->jobFds[$jobId] = $fd;
 
-        if ($mode === AbstractProcessJob::MODE_ASYNC) {
+        if ($mode === ProcessJobMode::ASYNC) {
             $server->send($fd, $this->encoder->encodeProcessQueued($jobId));
         } else {
             $server->send($fd, $this->encoder->encodeProcessProcessing($jobId));

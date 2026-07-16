@@ -12,6 +12,8 @@ require_once __DIR__ . '/../vendor/autoload.php';
 use Tabula17\Satelles\Traditio\Client\FileTransferClient;
 use Tabula17\Satelles\Traditio\Job\AbstractProcessJob;
 use Tabula17\Satelles\Traditio\Job\ProcessJobHandlerInterface;
+use Tabula17\Satelles\Traditio\Job\ProcessJobMode;
+use Tabula17\Satelles\Traditio\Job\ProcessJobOutput;
 use Tabula17\Satelles\Traditio\Job\ProcessJobRegistry;
 use Tabula17\Satelles\Traditio\Job\ProcessJobResult;
 use Tabula17\Satelles\Traditio\Server\FileTransferServer;
@@ -174,7 +176,7 @@ class OdfConversionHandler implements ProcessJobHandlerInterface
 
         return ProcessJobResult::success(
             jobId: $job->jobId,
-            outputType: AbstractProcessJob::OUTPUT_FILE,
+            outputType: ProcessJobOutput::FILE,
             outputFile: $output,
         );
     }
@@ -222,8 +224,8 @@ if ($mode === 'client') {
             job: new OdfConversionJob(
                 params: ['output_format' => 'pdf'],
                 inputFiles: [$input],
-                mode: AbstractProcessJob::MODE_SYNC,
-                outputType: AbstractProcessJob::OUTPUT_FILE,
+                mode: ProcessJobMode::SYNC,
+                outputType: ProcessJobOutput::FILE,
             ),
             outputPath: $output,
             onProgress: function (float $pct, ?string $msg) {
@@ -254,8 +256,8 @@ if ($mode === 'async') {
         $job = new OdfConversionJob(
             params: ['output_format' => 'pdf'],
             inputFiles: [$input],
-            mode: AbstractProcessJob::MODE_ASYNC,
-            outputType: AbstractProcessJob::OUTPUT_FILE,
+            mode: ProcessJobMode::ASYNC,
+            outputType: ProcessJobOutput::FILE,
         );
 
         $client->submitJob($job); // devuelve inmediatamente con jobId

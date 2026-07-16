@@ -53,7 +53,7 @@ class MyJobHandler implements ProcessJobHandlerInterface {
     public function execute(AbstractProcessJob $job, callable $onProgress): ProcessJobResult {
         // Lógica de procesamiento...
         $onProgress(50.0, "Procesando...");
-        return ProcessJobResult::success($job->jobId, AbstractProcessJob::OUTPUT_FILE, '/path/to/result.pdf');
+        return ProcessJobResult::success($job->jobId, ProcessJobOutput::FILE, '/path/to/result.pdf');
     }
 }
 ```
@@ -90,7 +90,7 @@ run(function () {
     $job = new MyJob(
         params: ['format' => 'pdf'],
         inputFiles: ['/path/local/file.odt'],
-        mode: MyJob::MODE_SYNC
+        mode: ProcessJobMode::SYNC
     );
 
     $result = $client->submitJob($job, '/path/local/result.pdf');

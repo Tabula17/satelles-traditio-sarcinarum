@@ -36,8 +36,8 @@ abstract class AbstractProcessJob extends AbstractJob
     public function __construct(
         public readonly array|ArrayAccess $params = [],
         public readonly array             $inputFiles = [],  // rutas locales de archivos de entrada
-        public readonly string            $mode = self::MODE_SYNC,
-        public readonly string            $outputType = self::OUTPUT_FILE,
+        public readonly ProcessJobMode    $mode = ProcessJobMode::SYNC,
+        public readonly ProcessJobOutput  $outputType = ProcessJobOutput::FILE,
         ?string                           $jobId = null,
         public readonly int               $maxAttempts = 3,
         public readonly int               $priority = 0,
@@ -96,7 +96,7 @@ abstract class AbstractProcessJob extends AbstractJob
 
     public function isSync(): bool
     {
-        return $this->mode === self::MODE_SYNC;
+        return $this->mode === ProcessJobMode::SYNC;
     }
 
     public function hasInputFiles(): bool
@@ -106,12 +106,12 @@ abstract class AbstractProcessJob extends AbstractJob
 
     public function expectsFileOutput(): bool
     {
-        return $this->outputType === self::OUTPUT_FILE;
+        return $this->outputType === ProcessJobOutput::FILE;
     }
 
     public function isFireAndForget(): bool
     {
-        return $this->outputType === self::OUTPUT_NONE;
+        return $this->outputType === ProcessJobOutput::NONE;
     }
 
     public function withPriority(int $priority): static

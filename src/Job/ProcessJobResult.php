@@ -9,27 +9,27 @@ use Tabula17\Satelles\Utilis\Job\AbstractJobResult;
 final class ProcessJobResult extends AbstractJobResult
 {
     public function __construct(
-        string                  $jobId,
-        public readonly bool    $success,
-        public readonly string  $outputType,
-        public readonly ?string $outputFile = null,
-        public readonly ?array  $outputData = null,
-        public readonly ?string $errorMessage = null,
-        public readonly float   $durationMs = 0.0,
+        string                           $jobId,
+        public readonly bool             $success,
+        public readonly ProcessJobOutput $outputType,
+        public readonly ?string          $outputFile = null,
+        public readonly ?array           $outputData = null,
+        public readonly ?string          $errorMessage = null,
+        public readonly float            $durationMs = 0.0,
     )
     {
         $this->jobId = $jobId;
         parent::__construct();
     }
 
-    public static function success(string $jobId, string $outputType, ?string $outputFile = null, ?array $outputData = null, float $durationMs = 0.0): self
+    public static function success(string $jobId, ProcessJobOutput $outputType, ?string $outputFile = null, ?array $outputData = null, float $durationMs = 0.0): self
     {
         return new self(jobId: $jobId, success: true, outputType: $outputType, outputFile: $outputFile, outputData: $outputData, durationMs: $durationMs);
     }
 
     public static function failure(string $jobId, string $message, float $durationMs = 0.0): self
     {
-        return new self(jobId: $jobId, success: false, outputType: AbstractProcessJob::OUTPUT_NONE, errorMessage: $message, durationMs: $durationMs);
+        return new self(jobId: $jobId, success: false, outputType: ProcessJobOutput::NONE, errorMessage: $message, durationMs: $durationMs);
     }
 
     public function hasFile(): bool
@@ -44,7 +44,7 @@ final class ProcessJobResult extends AbstractJobResult
 
     public function isVoid(): bool
     {
-        return $this->outputType === AbstractProcessJob::OUTPUT_NONE;
+        return $this->outputType === ProcessJobOutput::NONE;
     }
 
     public function validate(): void
