@@ -5,6 +5,7 @@ namespace Tabula17\Satelles\Traditio\Job;
 
 
 use ArrayAccess;
+use Random\RandomException;
 use Tabula17\Satelles\Utilis\Job\AbstractJob;
 
 /**
@@ -22,17 +23,14 @@ use Tabula17\Satelles\Utilis\Job\AbstractJob;
  */
 abstract class AbstractProcessJob extends AbstractJob
 {
-    public const string MODE_SYNC = 'sync';
-    public const string MODE_ASYNC = 'async';
-    public const string OUTPUT_FILE = 'file';
-    public const string OUTPUT_JSON = 'json';
-    public const string OUTPUT_NONE = 'none';
-
     public ProcessJobStatus $status = ProcessJobStatus::PENDING;
     public int $attempts = 0;
     // public int $maxAttempts = 3;
     //public int $priority = 0;
 
+    /**
+     * @throws RandomException
+     */
     public function __construct(
         public readonly array|ArrayAccess $params = [],
         public readonly array             $inputFiles = [],  // rutas locales de archivos de entrada
@@ -43,7 +41,10 @@ abstract class AbstractProcessJob extends AbstractJob
         public readonly int               $priority = 0,
     )
     {
-        $this->jobId = $jobId ?? sprintf('job_%s', bin2hex(random_bytes(12)));
+        $this->jobId = $jobId ?? 12
+            |> random_bytes(...)
+            |> bin2hex(...)
+            |> (static fn($x) => sprintf('job_%s', $x));
         parent::__construct();
     }
 
