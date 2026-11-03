@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Tabula17\Satelles\Traditio\Protocol;
 
 
+use JsonException;
 use Tabula17\Satelles\Traditio\Exception\ProtocolException;
 
 final class FrameBuffer
@@ -15,7 +16,10 @@ final class FrameBuffer
         $this->buffer .= $rawData;
     }
 
-    /** @return Packet[] */
+    /**
+     * @return Packet[]
+     * @throws JsonException
+     */
     public function drain(): array
     {
         $packets = [];
@@ -52,7 +56,7 @@ final class FrameBuffer
     }
 
     /**
-     * @throws \JsonException
+     * @throws JsonException
      */
     private function decodeFrame(string $frame): Packet
     {

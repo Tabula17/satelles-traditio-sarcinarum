@@ -5,24 +5,30 @@ declare(strict_types=1);
 namespace Tabula17\Satelles\Traditio\Server;
 
 use Closure;
-use LogicException;
-use Tabula17\Satelles\Traditio\Exception\{ChecksumException, ProtocolException, TransferException};
+use JsonException;
+use Tabula17\Satelles\Traditio\Exception\{ChecksumException, ProtocolException};
 use Tabula17\Satelles\Traditio\Job\{AbstractProcessJob,
-    ProcessJobHandlerInterface,
     ProcessJobManager,
     ProcessJobMode,
     ProcessJobOutput,
     ProcessJobRegistry,
     ProcessJobResult,
-    ProcessJobStatus};
+    ProcessJobStatus
+};
 use Tabula17\Satelles\Traditio\Protocol\{FrameBuffer, Packet, PacketEncoder, PacketType};
 use Tabula17\Satelles\Traditio\Transfer\{ChunkEngine, ChecksumVerifier};
+use Psr\Log\LoggerInterface;
+use Random\RandomException;
 use RuntimeException;
 use Swoole\Coroutine;
 use Swoole\Server;
 use Tabula17\Satelles\Utilis\Config\TCPServerConfig;
 use Throwable;
 
+/**
+ * Servidor TCP basado en Swoole para recepción de archivos, transferencias
+ * y orquestación de trabajos de procesamiento (jobs).
+ */
 final class FileTransferServer
 {
     private Server $swoole;
@@ -30,22 +36,33 @@ final class FileTransferServer
     private ChecksumVerifier $verifier;
     private ProcessJobManager $jobManager;
 
-    /** @var array<int, FrameBuffer> */
+    /** @var array<int, FrameBuffer> Búferes de tramas de protocolo indexados por descriptor de archivo (fd). */
     private array $buffers = [];
 
-    /** @var array<int, array> estado de transferencias activas por fd */
+    /** @var array<int, array{id: string, path: string, size: int, sha256: string, chunk_size: int, received: int, hash_ctx: mixed, type: string, job_params?: array, job_type?: string, job_mode?: string, output_type?: string}> Estado de transferencias activas por fd. */
     private array $transfers = [];
 
-    /** @var array<string, int> jobId → fd para notificar resultado async */
+    /** @var array<string, int> Mapeo de jobId a descriptor de archivo (fd) para notificación de resultados. */
     private array $jobFds = [];
 
+    /** @var (Closure(array): void)|null Callback ejecutado al completar una transferencia de archivo. */
     private ?Closure $doOnTransferComplete = null;
+
+    /** @var (Closure(AbstractProcessJob, ProcessJobResult): void)|null Callback ejecutado al finalizar la ejecución de un job. */
     private ?Closure $doOnJobComplete = null;
 
+    /**
+     * @param TCPServerConfig $tcpServerConfig Configuración del servidor TCP (host, puerto, modo, opciones).
+     * @param string $uploadDir Directorio de almacenamiento para archivos subidos.
+     * @param string $workDir Directorio temporal de trabajo para la ejecución de jobs.
+     * @param LoggerInterface|null $logger Logger PSR-3 opcional para trazabilidad y depuración.
+     * @throws RuntimeException Si no se pueden crear los directorios de subida o trabajo.
+     */
     public function __construct(
-        private readonly TCPServerConfig $tcpServerConfig,
-        private readonly string          $uploadDir = '/tmp/sft_uploads',
-        private readonly string          $workDir = '/tmp/sft_work'
+        private readonly TCPServerConfig  $tcpServerConfig,
+        private readonly string           $uploadDir = '/tmp/sft_uploads',
+        private readonly string           $workDir = '/tmp/sft_work',
+        private readonly ?LoggerInterface $logger = null
     )
     {
         $this->encoder = new PacketEncoder();
@@ -62,13 +79,12 @@ final class FileTransferServer
 
     // ── Configuración ─────────────────────────────────────────────────────
 
-    public function registerJobHandler(ProcessJobHandlerInterface $handler): self
-    {
-        // Accedemos al registry a través del manager via reflexión no; mejor exponemos método
-        // Solución limpia: guardamos handlers antes de construir el manager
-        throw new LogicException('Usar useJobRegistry() antes de start()');
-    }
-
+    /**
+     * Configura el registro de manejadores de trabajos (jobs) a utilizar en el servidor.
+     *
+     * @param ProcessJobRegistry $registry Registro con los handlers de jobs registrados.
+     * @return self
+     */
     public function useJobRegistry(ProcessJobRegistry $registry): self
     {
         $this->jobManager = new ProcessJobManager($registry);
@@ -81,12 +97,24 @@ final class FileTransferServer
         return $this;
     }
 
+    /**
+     * Registra un callback a ejecutar cuando una transferencia de archivo finaliza exitosamente.
+     *
+     * @param Closure(array): void $cb Función que recibe los metadatos de la transferencia.
+     * @return self
+     */
     public function onTransferComplete(Closure $cb): self
     {
         $this->doOnTransferComplete = $cb;
         return $this;
     }
 
+    /**
+     * Registra un callback a ejecutar cuando un trabajo de procesamiento finaliza.
+     *
+     * @param Closure(AbstractProcessJob, ProcessJobResult): void $cb Función que recibe el job y su resultado.
+     * @return self
+     */
     public function onJobComplete(Closure $cb): self
     {
         $this->doOnJobComplete = $cb;
@@ -95,6 +123,9 @@ final class FileTransferServer
 
     // ── Ciclo de vida ─────────────────────────────────────────────────────
 
+    /**
+     * Inicia el servidor TCP de Swoole y comienza a escuchar conexiones entrantes.
+     */
     public function start(): void
     {
         try {
@@ -102,7 +133,7 @@ final class FileTransferServer
         } catch (Throwable $e) {
             $this->tcpServerConfig->set('host', '0.0.0.0');
             $this->tcpServerConfig->set('port', 9501);
-            echo "[Config] Configuración inválida, usando valores por defecto: {$e->getMessage()}\n";
+            $this->logger?->error("Configuración inválida, usando valores por defecto: {$e->getMessage()}");
         }
         $serverOptions = array_merge([
             'worker_num' => swoole_cpu_num(),
@@ -120,30 +151,41 @@ final class FileTransferServer
         $this->swoole->on('Connect', fn($s, $fd) => $this->buffers[$fd] = new FrameBuffer());
         $this->swoole->on('Receive', fn($s, $fd, $rid, $data) => $this->handleReceive($s, $fd, $data));
         $this->swoole->on('Close', fn($s, $fd) => $this->handleClose($fd));
-
-        echo "[FileTransferServer] {$this->tcpServerConfig->get('host')}:{$this->tcpServerConfig->get('port')}\n";
+        $this->logger?->info("Iniciando servidor de transferencia de archivos: {$this->tcpServerConfig->get('host')}:{$this->tcpServerConfig->get('port')}");
         $this->swoole->start();
     }
 
     // ── Receive ───────────────────────────────────────────────────────────
 
+    /**
+     * Maneja la recepción de datos crudos desde un cliente y despacha los paquetes extraídos.
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo de la conexión del cliente.
+     * @param string $data Datos binarios/texto recibidos.
+     */
     private function handleReceive(Server $server, int $fd, string $data): void
     {
         $buffer = $this->buffers[$fd] ??= new FrameBuffer();
         $buffer->feed($data);
-        echo "[FileTransferServer] Receiving data\n";
+        $this->logger?->debug("Receiving data from fd={$fd}");
         try {
             foreach ($buffer->drain() as $packet) {
                 $this->dispatch($server, $fd, $packet);
             }
         } catch (ProtocolException $e) {
-            echo "[Protocol] fd={$fd}: {$e->getMessage()}\n";
+            $this->logger?->error("Protocol error on fd={$fd}: {$e->getMessage()}");
             $server->close($fd);
         } catch (Throwable $e) {
-            echo "[Error] fd={$fd}: {$e->getMessage()}\n";
+            $this->logger?->error("Unexpected error on fd={$fd}: {$e->getMessage()}");
         }
     }
 
+    /**
+     * Limpia recursos y estados asociados cuando un cliente cierra la conexión.
+     *
+     * @param int $fd Descriptor de archivo de la conexión cerrada.
+     */
     private function handleClose(int $fd): void
     {
         unset($this->buffers[$fd], $this->transfers[$fd]);
@@ -151,9 +193,19 @@ final class FileTransferServer
 
     // ── Dispatcher ────────────────────────────────────────────────────────
 
+    /**
+     * Despacha el paquete recibido al manejador correspondiente según su tipo.
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo del cliente emisor.
+     * @param Packet $packet Paquete de protocolo deserializado.
+     * @throws ProtocolException Si el tipo de paquete recibido no es soportado o esperado.
+     * @throws RandomException Si ocurre un error al generar identificadores únicos.
+     * @throws JsonException Si ocurre un error de codificación/decodificación JSON.
+     */
     private function dispatch(Server $server, int $fd, Packet $packet): void
     {
-        echo "[FileTransferServer] fd={$fd} Packet: {$packet->typeName()}\n";
+        $this->logger?->debug("Dispatching packet for fd={$fd}: {$packet->typeName()}");
         match ($packet->type) {
             PacketType::UPLOAD_REQUEST => $this->handleUploadRequest($server, $fd, $packet),
             PacketType::DATA_CHUNK => $this->handleDataChunk($server, $fd, $packet),
@@ -170,11 +222,20 @@ final class FileTransferServer
 
     // ── Upload ────────────────────────────────────────────────────────────
 
+    /**
+     * Procesa una solicitud de subida de archivo preparando el contexto y respondiendo con UPLOAD_ACCEPT.
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo del cliente.
+     * @param Packet $packet Paquete con los metadatos de subida (nombre, tamaño, sha256, chunk_size).
+     * @throws RandomException Si falla la generación del UUID de transferencia.
+     * @throws JsonException Si falla la codificación de la respuesta.
+     */
     private function handleUploadRequest(Server $server, int $fd, Packet $packet): void
     {
         $transferId = $this->uuid();
         $localPath = $this->uploadDir . '/' . preg_replace('/[^a-zA-Z0-9._\-]/', '_', basename($packet->require('filename')));
-        echo "[FileTransferServer] Upload request for {$transferId} at {$localPath}, size={$packet->require('size')}, sha256={$packet->require('sha256')}\n";
+        $this->logger?->info("Upload request for {$transferId} at {$localPath}, size={$packet->require('size')}, sha256={$packet->require('sha256')}");
         $this->transfers[$fd] = [
             'id' => $transferId,
             'path' => $localPath,
@@ -195,6 +256,14 @@ final class FileTransferServer
         $server->send($fd, $this->encoder->encodeUploadAccept($transferId, $resumeFrom));
     }
 
+    /**
+     * Escribe un chunk recibido en el archivo destino y envía confirmación CHUNK_ACK.
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo del cliente.
+     * @param Packet $packet Paquete con los datos del chunk (offset, seq_no, data).
+     * @throws JsonException Si falla la codificación del paquete ACK.
+     */
     private function handleDataChunk(Server $server, int $fd, Packet $packet): void
     {
         // Puede ser upload normal o parte de un process job
@@ -202,7 +271,7 @@ final class FileTransferServer
         if (!$t) {
             return;
         }
-        echo "[FileTransferServer] Receiving chunk for {$t['id']} at {$t['path']}, offset={$packet->require('offset')}, seq_no={$packet->require('seq_no')}\n";
+        $this->logger?->debug("Receiving chunk for {$t['id']} at {$t['path']}, offset={$packet->require('offset')}, seq_no={$packet->require('seq_no')}");
         $offset = (int)$packet->require('offset');
         $data = $packet->require('data');
         $seqNo = (int)$packet->require('seq_no');
@@ -217,28 +286,36 @@ final class FileTransferServer
         $server->send($fd, $this->encoder->encodeChunkAck($t['id'], $seqNo, $nextOffset));
     }
 
+    /**
+     * Finaliza la subida de un archivo, verifica su integridad SHA-256 e inicia el trabajo si corresponde.
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo del cliente.
+     * @param Packet $packet Paquete UPLOAD_DONE.
+     * @throws JsonException Si falla la codificación de la respuesta.
+     */
     private function handleUploadDone(Server $server, int $fd, Packet $packet): void
     {
         $t = $this->transfers[$fd] ?? null;
         if (!$t) {
-            echo "[FileTransferServer] Upload done for unknown transfer\n";
+            $this->logger?->error("Upload done for unknown transfer");
             return;
         }
         $type = $t['type'] ?? 'upload';
-        echo "[FileTransferServer] Upload done for {$t['id']} ({$type}) at {$t['path']}, verifying...\n";
+        $this->logger?->info("Upload done for {$t['id']} ({$type}) at {$t['path']}, verifying...");
         if (!empty($t['sha256'])) {
             try {
                 $this->verifier->verifyFile($t['path'], $t['sha256']);
             } catch (ChecksumException $e) {
-                echo "[FileTransferServer] Upload failed for {$t['id']} ({$type}): {$e->getMessage()}\n";
+                $this->logger?->error("Upload failed for {$t['id']} ({$type}): {$e->getMessage()}");
                 $server->send($fd, $this->encoder->encodeTransferError($t['id'], $e->getMessage()));
                 return;
             }
         }
-        echo "[FileTransferServer] Upload done for {$t['id']} ({$type}) at {$t['path']}, verified successfully\n";
+        $this->logger?->info("Upload done for {$t['id']} ({$type}) at {$t['path']}, verified successfully");
         // Si es parte de un process job, iniciar el procesamiento
         if ($type === 'process') {
-            echo "[FileTransferServer] Upload done for {$t['id']} ({$type}) at {$t['path']}, starting job processing...\n";
+            $this->logger?->info("Upload done for {$t['id']} ({$type}) at {$t['path']}, starting job processing...");
             $this->continueProcessJob($server, $fd, $t);
             return;
         }
@@ -252,6 +329,15 @@ final class FileTransferServer
 
     // ── Download ──────────────────────────────────────────────────────────
 
+    /**
+     * Procesa una solicitud de descarga de archivo iniciando el streaming en chunks via corrutina.
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo del cliente.
+     * @param Packet $packet Paquete con la ruta del archivo solicitado.
+     * @throws JsonException
+     * @throws RandomException
+     */
     private function handleDownloadRequest(Server $server, int $fd, Packet $packet): void
     {
         $filePath = $this->uploadDir . '/' . basename($packet->require('file_path'));
@@ -265,17 +351,18 @@ final class FileTransferServer
         $sha256 = $this->verifier->hashFile($filePath);
         $chunkSize = ChunkEngine::DEFAULT_CHUNK_SIZE;
 
-        $server->send($fd, $this->encoder->encodeDownloadStart(
-            $transferId, basename($filePath), $fileSize,
-            mime_content_type($filePath) ?: 'application/octet-stream',
-            $chunkSize, $sha256
-        ));
+        $filePath
+            |> basename(...)
+            |> (fn($x) => $this->encoder->encodeDownloadStart($transferId, $x, $fileSize, mime_content_type($filePath) ?: 'application/octet-stream', $chunkSize, $sha256))
+            |> (static fn($x) => $server->send($fd, $x));
 
         Coroutine::create(function () use ($server, $fd, $filePath, $transferId, $chunkSize) {
             $engine = new ChunkEngine($chunkSize);
             $total = 0;
             foreach ($engine->readChunks($filePath) as $chunk) {
-                if (!$server->exist($fd)) return;
+                if (!$server->exist($fd)) {
+                    return;
+                }
                 $server->send($fd, $this->encoder->encodeDownloadChunk($transferId, $chunk['seq_no'], $chunk['offset'], $chunk['data']));
                 $total++;
                 Coroutine::sleep(0);
@@ -288,6 +375,14 @@ final class FileTransferServer
 
     // ── Process Jobs ──────────────────────────────────────────────────────
 
+    /**
+     * Procesa una solicitud de ejecución de trabajo (PROCESS_REQUEST).
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo del cliente.
+     * @param Packet $packet Paquete con los datos del job (job_id, job_type, params, input_files, mode, output_type).
+     * @throws JsonException Si falla la codificación de respuestas de protocolo.
+     */
     private function handleProcessRequest(Server $server, int $fd, Packet $packet): void
     {
         $jobId = $packet->require('job_id');
@@ -298,8 +393,8 @@ final class FileTransferServer
         $filesMeta = (array)$packet->get('input_files_meta', []);
         $mode = $packet->get('mode', ProcessJobMode::SYNC);
         $outputType = $packet->get('output_type', ProcessJobOutput::FILE);
-        echo "[FileTransferServer] Processing job {$jobId} of type {$jobType} with params: " . json_encode($params) . "\n";
-        echo "[FileTransferServer] Job {$jobId} all data: " . json_encode($packet->data) . "\n";
+        $this->logger?->info("Processing job {$jobId} of type {$jobType} with params: " . json_encode($params));
+        $this->logger?->debug("Job {$jobId} all data: " . json_encode($packet->data));
         // Si hay archivos de entrada, preparar recepción de chunks primero
         if (!empty($inputFiles)) {
             $stagingPath = $this->workDir . '/' . $jobId . '/_input';
@@ -317,7 +412,7 @@ final class FileTransferServer
                 'job_mode' => $mode,
                 'output_type' => $outputType,
             ];
-            echo "[FileTransferServer] Job {$jobId} requires input files, waiting for upload...\n";
+            $this->logger?->info("Job {$jobId} requires input files, waiting for upload...");
             $server->send($fd, $this->encoder->encodeProcessAccept($jobId));
             return;
         }
@@ -327,6 +422,14 @@ final class FileTransferServer
         $this->runJob($server, $fd, $jobId, $jobType, $params, [], $mode, $outputType);
     }
 
+    /**
+     * Continúa con la ejecución de un trabajo una vez que se han subido sus archivos de entrada.
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo del cliente.
+     * @param array $t Metadatos acumulados de la transferencia del trabajo.
+     * @throws JsonException Si ocurre un error de codificación JSON.
+     */
     private function continueProcessJob(Server $server, int $fd, array $t): void
     {
         $this->runJob(
@@ -338,11 +441,24 @@ final class FileTransferServer
         unset($this->transfers[$fd]);
     }
 
+    /**
+     * Instancia y despacha un trabajo al ProcessJobManager, gestionando la entrega de resultados al cliente.
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo del cliente.
+     * @param string $jobId Identificador único del trabajo.
+     * @param string $jobType Tipo de trabajo a ejecutar.
+     * @param array $params Parámetros del trabajo.
+     * @param array<string> $inputFiles Rutas a los archivos de entrada locales en el servidor.
+     * @param string $mode Modo de ejecución ('sync' o 'async').
+     * @param string $outputType Tipo de salida esperada ('file', 'json', 'none').
+     * @throws JsonException Si ocurre un error al codificar tramas JSON.
+     */
     private function runJob(Server $server, int $fd, string $jobId, string $jobType, array $params, array $inputFiles, string $mode, string $outputType): void
     {
         // Construimos un job genérico anónimo para pasar al manager
         $job = new class($params, $inputFiles, ProcessJobMode::tryFrom($mode), ProcessJobOutput::tryFrom($outputType), $jobId, $jobType) extends AbstractProcessJob {
-            public function __construct(array $p, array $f, ProcessJobMode $m, ProcessJobOutput $o, string $id, private string $type)
+            public function __construct(array $p, array $f, ProcessJobMode $m, ProcessJobOutput $o, string $id, private readonly string $type)
             {
                 parent::__construct($p, $f, $m, $o, $id);
             }
@@ -359,7 +475,7 @@ final class FileTransferServer
 
         $this->jobFds[$jobId] = $fd;
 
-        if ($mode === ProcessJobMode::ASYNC) {
+        if (ProcessJobMode::tryFrom($mode) === ProcessJobMode::ASYNC) {
             $server->send($fd, $this->encoder->encodeProcessQueued($jobId));
         } else {
             $server->send($fd, $this->encoder->encodeProcessProcessing($jobId));
@@ -367,14 +483,14 @@ final class FileTransferServer
 
         $this->jobManager->dispatch($job, function (AbstractProcessJob $j, ProcessJobResult $result, ?Throwable $err) use ($server) {
             $fd = $this->jobFds[$j->jobId] ?? null;
-            echo "[FileTransferServer] Job {$j->jobId} finished: " . ($result->success ? 'OK' : 'ERROR') . "\n";
+            $this->logger?->info("Job {$j->jobId} finished: " . ($result->success ? 'OK' : 'ERROR'));
             if ($this->doOnJobComplete) {
                 ($this->doOnJobComplete)($j, $result);
             }
-            echo "[FileTransferServer] Job {$j->jobId} result: " . var_export($result, true) . "\n";
+            $this->logger?->debug("Job {$j->jobId} result: " . var_export($result, true));
             if (!$fd || !$server->exist($fd)) {
                 // cliente desconectado, resultado queda guardado para JOB_FETCH
-                echo "[FileTransferServer] Client fd={$fd} disconnected, result for job {$j->jobId} will be available for JOB_FETCH\n";
+                $this->logger?->info("Client fd={$fd} disconnected, result for job {$j->jobId} will be available for JOB_FETCH");
                 return;
             }
 
@@ -386,7 +502,7 @@ final class FileTransferServer
 
             // Resultado JSON o void: enviar directo
             if ($result->isVoid() || $result->hasData()) {
-                echo "[FileTransferServer] Job {$j->jobId} completed with result: " . json_encode($result->toArray()) . "\n";
+                $this->logger?->info("Job {$j->jobId} completed with result: " . json_encode($result->toArray()));
                 $server->send($fd, $this->encoder->encodeProcessResult($j->jobId, $result->toArray()));
                 unset($this->jobFds[$j->jobId]);
                 return;
@@ -394,30 +510,38 @@ final class FileTransferServer
 
             // Resultado archivo: hacer download al cliente
             if ($result->hasFile()) {
-                echo "[FileTransferServer] Job {$j->jobId} completed with file: {$result->outputFile}\n";
+                $this->logger?->info("Job {$j->jobId} completed with file: {$result->outputFile}");
                 $this->streamResultToClient($server, $fd, $j->jobId, $result->outputFile);
             }
         });
     }
 
+    /**
+     * Transmite el archivo resultante de un trabajo hacia el cliente mediante chunks en una corrutina.
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo del cliente.
+     * @param string $jobId Identificador único del trabajo.
+     * @param string $filePath Ruta local del archivo a transmitir.
+     * @throws RandomException
+     */
     private function streamResultToClient(Server $server, int $fd, string $jobId, string $filePath): void
     {
         $transferId = $this->uuid();
         $fileSize = filesize($filePath);
         $sha256 = $this->verifier->hashFile($filePath);
         $chunkSize = ChunkEngine::DEFAULT_CHUNK_SIZE;
-        echo "[FileTransferServer] Sending file for job {$jobId} to client\n";
-        $server->send($fd, $this->encoder->encodeDownloadStart(
-            $transferId, basename($filePath), $fileSize,
-            mime_content_type($filePath) ?: 'application/octet-stream',
-            $chunkSize, $sha256
-        ));
+        $this->logger?->info("Sending file for job {$jobId} to client");
+        $filePath
+            |> basename(...)
+            |> (fn($x) => $this->encoder->encodeDownloadStart($transferId, $x, $fileSize, mime_content_type($filePath) ?: 'application/octet-stream', $chunkSize, $sha256))
+            |> (static fn($x) => $server->send($fd, $x));
 
         Coroutine::create(function () use ($server, $fd, $filePath, $transferId, $chunkSize, $jobId) {
             $engine = new ChunkEngine($chunkSize);
             $total = 0;
             foreach ($engine->readChunks($filePath) as $chunk) {
-                echo "[FileTransferServer] Sending chunk for job {$jobId}\n";
+                $this->logger?->info("Sending chunk for job {$jobId}");
                 if (!$server->exist($fd)) {
                     return;
                 }
@@ -428,12 +552,21 @@ final class FileTransferServer
             if ($server->exist($fd)) {
                 $server->send($fd, $this->encoder->encodeDownloadDone($transferId, $total));
             }
+            $this->logger?->info("Finished sending file for job {$jobId}");
             unset($this->jobFds[$jobId]);
         });
     }
 
     // ── Jobs async ────────────────────────────────────────────────────────
 
+    /**
+     * Maneja la consulta de estado de un trabajo asíncrono y envía JOB_STATUS_RESPONSE.
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo del cliente.
+     * @param Packet $packet Paquete con el identificador del trabajo ('id').
+     * @throws JsonException Si ocurre un error al codificar la respuesta JSON.
+     */
     private function handleJobStatus(Server $server, int $fd, Packet $packet): void
     {
         $jobId = $packet->get('id');
@@ -441,6 +574,14 @@ final class FileTransferServer
         $server->send($fd, $this->encoder->encodeJobStatusResponse($jobId, $status));
     }
 
+    /**
+     * Procesa la solicitud de recuperación de resultado de un trabajo asíncrono.
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo del cliente.
+     * @param Packet $packet Paquete con el identificador del trabajo ('id').
+     * @throws JsonException Si ocurre un error al codificar la respuesta JSON.
+     */
     private function handleJobFetch(Server $server, int $fd, Packet $packet): void
     {
         $jobId = $packet->get('id');
@@ -460,6 +601,14 @@ final class FileTransferServer
         }
     }
 
+    /**
+     * Maneja la solicitud de cancelación de un trabajo asíncrono.
+     *
+     * @param Server $server Instancia del servidor Swoole.
+     * @param int $fd Descriptor de archivo del cliente.
+     * @param Packet $packet Paquete con el identificador del trabajo ('id').
+     * @throws JsonException Si ocurre un error al codificar la respuesta JSON.
+     */
     private function handleJobCancel(Server $server, int $fd, Packet $packet): void
     {
         $jobId = $packet->get('id');
@@ -470,6 +619,12 @@ final class FileTransferServer
 
     // ── Helpers ───────────────────────────────────────────────────────────
 
+    /**
+     * Genera un identificador único universal (UUID v4) compatible.
+     *
+     * @return string Cadena UUID formateada (ej: `123e4567-e89b-12d3-a456-426614174000`).
+     * @throws RandomException Si falla la generación de enteros aleatorios criptográficamente seguros.
+     */
     private function uuid(): string
     {
         return sprintf('%04x%04x-%04x-%04x-%04x-%04x%04x%04x',

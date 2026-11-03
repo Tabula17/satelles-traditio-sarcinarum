@@ -3,13 +3,17 @@ declare(strict_types=1);
 
 namespace Tabula17\Satelles\Traditio\Client;
 
-
+use JsonException;
 use Swoole\Coroutine\Client;
 use Tabula17\Satelles\Traditio\Exception\TransferException;
 use Tabula17\Satelles\Traditio\Job\{AbstractProcessJob, ProcessJobOutput, ProcessJobResult, ProcessJobStatus};
 use Tabula17\Satelles\Traditio\Protocol\{FrameBuffer, Packet, PacketEncoder, PacketType};
 use Tabula17\Satelles\Traditio\Transfer\{ChunkEngine, ChecksumVerifier};
 
+/**
+ * Cliente TCP basado en corrutinas de Swoole para transferencia de archivos
+ * y envío de trabajos de procesamiento (jobs).
+ */
 final class FileTransferClient
 {
     private Client $socket;
@@ -17,6 +21,13 @@ final class FileTransferClient
     private ChecksumVerifier $verifier;
     private FrameBuffer $buffer;
 
+    /**
+     * @param string $host Dirección IP o hostname del servidor TCP.
+     * @param int $port Puerto del servidor TCP.
+     * @param float $timeout Tiempo máximo de espera en segundos para operaciones de socket.
+     * @param int $chunkSize Tamaño de cada fragmento (chunk) en bytes para la transferencia de archivos.
+     * @param int $maxRetries Número máximo de reintentos por chunk en caso de fallo o NACK.
+     */
     public function __construct(
         private readonly string $host,
         private readonly int    $port,
@@ -30,6 +41,11 @@ final class FileTransferClient
         $this->buffer = new FrameBuffer();
     }
 
+    /**
+     * Establece la conexión TCP con el servidor usando corrutinas de Swoole.
+     *
+     * @throws TransferException Si no se puede conectar al servidor.
+     */
     public function connect(): void
     {
         $this->socket = new Client(SWOOLE_SOCK_TCP);
@@ -40,13 +56,25 @@ final class FileTransferClient
         echo "Conectado a {$this->host}:{$this->port}\n";
     }
 
+    /**
+     * Cierra la conexión activa con el servidor si está abierta.
+     */
     public function disconnect(): void
     {
-        if (isset($this->socket)) $this->socket->close();
+        if (isset($this->socket)) {
+            $this->socket->close();
+        }
     }
 
     // ── Upload ────────────────────────────────────────────────────────────
 
+    /**
+     * Sube un archivo local al servidor mediante transferencia fragmentada (chunks).
+     *
+     * @param string $localPath Ruta absoluta o relativa al archivo local legible.
+     * @return array{transfer_id: string, saved_path: string} Información de la transferencia y ruta guardada en el servidor.
+     * @throws TransferException|JsonException Si el archivo no es legible, falla la subida o es rechazado por el servidor.
+     */
     public function upload(string $localPath): array
     {
         if (!is_readable($localPath)) {
@@ -79,6 +107,14 @@ final class FileTransferClient
 
     // ── Download ──────────────────────────────────────────────────────────
 
+    /**
+     * Descarga un archivo desde el servidor y verifica su integridad SHA-256.
+     *
+     * @param string $remoteFile Nombre o identificador del archivo remoto a descargar.
+     * @param string $localDest Ruta local de destino donde se guardará el archivo descargado.
+     * @return array{path: string, sha256: string} Ruta local final y hash SHA-256 verificado.
+     * @throws TransferException|JsonException Si el servidor rechaza la descarga o falla la verificación de integridad.
+     */
     public function download(string $remoteFile, string $localDest): array
     {
         $this->send($this->encoder->encodeDownloadRequest($remoteFile));
@@ -106,9 +142,18 @@ final class FileTransferClient
     // ── Process Jobs ──────────────────────────────────────────────────────
 
     /**
-     * Envía un job al servidor y espera el resultado (MODE_SYNC).
-     * Si el job tiene archivos de entrada los sube primero.
-     * Si el resultado es un archivo lo descarga a $outputPath.
+     * Envía un trabajo (job) al servidor y gestiona su ciclo de vida.
+     *
+     * En modo síncrono (SYNC), espera el resultado final y descarga el archivo resultante
+     * en `$outputPath` si la salida es de tipo archivo.
+     * En modo asíncrono (ASYNC), retorna inmediatamente tras la confirmación de encolado.
+     * Si el job tiene archivos de entrada, los sube antes de comenzar el procesamiento.
+     *
+     * @param AbstractProcessJob $job Instancia del trabajo a procesar.
+     * @param string|null $outputPath Ruta local opcional donde guardar el archivo resultante (solo SYNC).
+     * @param (callable(float, ?string): void)|null $onProgress Callback opcional invocado en cada notificación de progreso `($porcentaje, $mensaje)`.
+     * @return ProcessJobResult Resultado del trabajo procesado o estado encolado.
+     * @throws TransferException|JsonException Si el job es rechazado o falla durante la transferencia o ejecución.
      */
     public function submitJob(AbstractProcessJob $job, ?string $outputPath = null, ?callable $onProgress = null): ProcessJobResult
     {
@@ -120,7 +165,7 @@ final class FileTransferClient
             'sha256' => $this->verifier->hashFile($f),
             'size' => filesize($f),
         ], $job->inputFiles);
-        echo "Enviando job {$job->getJobType()} (modo: {$job->mode})\n";
+        echo "Enviando job {$job->getJobType()} (modo: {$job->mode->value})\n";
         // Enviar PROCESS_REQUEST
         $this->send($this->encoder->encodeProcessRequest(
             $job->jobId, $job->getJobType(), $job->params,
@@ -158,7 +203,11 @@ final class FileTransferClient
     }
 
     /**
-     * Consulta el estado de un job async.
+     * Consulta el estado actual de un trabajo asíncrono en el servidor.
+     *
+     * @param string $jobId Identificador único del trabajo.
+     * @return string Estado del trabajo (ej: 'queued', 'processing', 'completed', 'failed', 'cancelled').
+     * @throws TransferException Si ocurre un error en la comunicación.
      */
     public function jobStatus(string $jobId): string
     {
@@ -167,7 +216,13 @@ final class FileTransferClient
     }
 
     /**
-     * Descarga el resultado de un job async completado.
+     * Solicita y descarga el resultado de un trabajo asíncrono completado.
+     *
+     * @param string $jobId Identificador único del trabajo.
+     * @param string|null $outputPath Ruta local opcional donde guardar el archivo resultante si aplica.
+     * @param (callable(float, ?string): void)|null $onProgress Callback opcional para reportar progreso de descarga.
+     * @return ProcessJobResult Resultado obtenido del trabajo.
+     * @throws TransferException Si el trabajo no se encuentra o la descarga falla.
      */
     public function fetchJobResult(string $jobId, ?string $outputPath = null, ?callable $onProgress = null): ProcessJobResult
     {
@@ -176,7 +231,11 @@ final class FileTransferClient
     }
 
     /**
-     * Cancela un job async pendiente.
+     * Cancela un trabajo asíncrono pendiente o en ejecución.
+     *
+     * @param string $jobId Identificador único del trabajo a cancelar.
+     * @return string Estado resultante de la cancelación (ej: 'cancelled' o 'not_found').
+     * @throws TransferException Si ocurre un error durante la solicitud.
      */
     public function cancelJob(string $jobId): string
     {
@@ -186,6 +245,11 @@ final class FileTransferClient
 
     // ── Control ───────────────────────────────────────────────────────────
 
+    /**
+     * Envía un paquete de sondeo (PING) y espera la respuesta (PONG) del servidor.
+     *
+     * @throws TransferException Si la comunicación falla o no responde.
+     */
     public function ping(): void
     {
         $this->send($this->encoder->encodePing());
@@ -194,6 +258,15 @@ final class FileTransferClient
 
     // ── Internals ─────────────────────────────────────────────────────────
 
+    /**
+     * Espera el resultado del trabajo procesando paquetes de progreso, resultados o flujos de descarga.
+     *
+     * @param string $jobId Identificador único del trabajo.
+     * @param string|null $outputPath Ruta local de destino para la descarga de archivo resultante.
+     * @param (callable(float, ?string): void)|null $onProgress Callback opcional para notificaciones de progreso.
+     * @return ProcessJobResult Resultado del trabajo.
+     * @throws TransferException Si el trabajo falla, es rechazado o se interrumpe la transferencia.
+     */
     private function waitForResult(string $jobId, ?string $outputPath, ?callable $onProgress): ProcessJobResult
     {
         echo "Esperando resultado de job {$jobId}...\n";
@@ -250,6 +323,14 @@ final class FileTransferClient
         }
     }
 
+    /**
+     * Lee y envía un archivo local en fragmentos (chunks) enviando tramas y esperando ACKs.
+     *
+     * @param string $filePath Ruta del archivo a enviar.
+     * @param string $transferId Identificador de la transferencia o trabajo.
+     * @param int $startOffset Desplazamiento inicial en bytes (para reanudación).
+     * @throws TransferException Si un chunk es rechazado tras alcanzar el número máximo de reintentos.
+     */
     private function sendChunks(string $filePath, string $transferId, int $startOffset): void
     {
         $engine = new ChunkEngine($this->chunkSize);
@@ -269,6 +350,12 @@ final class FileTransferClient
         }
     }
 
+    /**
+     * Envía una trama de datos codificada a través del socket TCP.
+     *
+     * @param string $frame Trama binaria/texto a enviar.
+     * @throws TransferException Si ocurre un error en el socket al enviar.
+     */
     private function send(string $frame): void
     {
         if ($this->socket->send($frame) === false) {
@@ -277,6 +364,13 @@ final class FileTransferClient
         echo "Enviado: " . strlen($frame) . " bytes\n";
     }
 
+    /**
+     * Espera y extrae el siguiente paquete del búfer que coincida con los tipos esperados.
+     *
+     * @param PacketType ...$expectedTypes Tipos de paquetes aceptados.
+     * @return Packet Paquete recibido que coincide con uno de los tipos esperados.
+     * @throws TransferException|JsonException Si la conexión se cierra inesperadamente.
+     */
     private function receiveExpecting(PacketType ...$expectedTypes): Packet
     {
         while (true) {
