@@ -329,7 +329,7 @@ final class FileTransferClient
      * @param string $filePath Ruta del archivo a enviar.
      * @param string $transferId Identificador de la transferencia o trabajo.
      * @param int $startOffset Desplazamiento inicial en bytes (para reanudación).
-     * @throws TransferException Si un chunk es rechazado tras alcanzar el número máximo de reintentos.
+     * @throws TransferException|JsonException Si un chunk es rechazado tras alcanzar el número máximo de reintentos.
      */
     private function sendChunks(string $filePath, string $transferId, int $startOffset): void
     {

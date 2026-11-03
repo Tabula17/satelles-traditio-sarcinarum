@@ -41,6 +41,7 @@ enum ProcessJobStatus: string
     {
         return match ($this) {
             self::CANCELLED, self::FAILED => true,
+            default => false,
         };
     }
 
