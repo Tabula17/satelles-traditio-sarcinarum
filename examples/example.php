@@ -273,7 +273,9 @@ if ($mode === 'async') {
             $client->connect();
             $status = $client->jobStatus($jobId);
             $client->disconnect();
-            if ($status === 'completed') break;
+            if ($status === 'completed') {
+                break;
+            }
             if ($status === 'failed') {
                 echo "\n[✗] Falló\n";
                 exit(1);

@@ -29,7 +29,13 @@ abstract class AbstractProcessJob extends AbstractJob
     //public int $priority = 0;
 
     /**
-     * @throws RandomException
+     * @param array|ArrayAccess $params
+     * @param array $inputFiles
+     * @param ProcessJobMode $mode
+     * @param ProcessJobOutput $outputType
+     * @param string|null $jobId
+     * @param int $maxAttempts
+     * @param int $priority
      */
     public function __construct(
         public readonly array|ArrayAccess $params = [],
