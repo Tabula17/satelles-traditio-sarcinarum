@@ -356,7 +356,12 @@ final class FileTransferServer
 
         $server->send($fd, $this->encoder->encodeTransferOk($t['id'], $t['path']));
         if ($this->doOnTransferComplete) {
-            ($this->doOnTransferComplete)($t);
+            try {
+                ($this->doOnTransferComplete)($t);
+            }catch (\Throwable $e) {
+                $this->logger?->error("Error executing onTransferComplete callback for transfer {$t['id']}: {$e->getMessage()}");
+                $server->close($fd);
+            }
         }
         unset($this->transfers[$fd]);
     }
