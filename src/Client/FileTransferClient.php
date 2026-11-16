@@ -21,6 +21,8 @@ final class FileTransferClient
     private PacketEncoder $encoder;
     private ChecksumVerifier $verifier;
     private FrameBuffer $buffer;
+    /** @var Packet[] */
+    private array $packetQueue = [];
 
     /**
      * @param string $host Dirección IP o hostname del servidor TCP.
@@ -378,11 +380,19 @@ final class FileTransferClient
     private function receiveExpecting(PacketType ...$expectedTypes): Packet
     {
         while (true) {
-            foreach ($this->buffer->drain() as $packet) {
+            while (!empty($this->packetQueue)) {
+                $packet = array_shift($this->packetQueue);
                 if (in_array($packet->type, $expectedTypes, true)) {
                     return $packet;
                 }
             }
+
+            $drained = $this->buffer->drain();
+            if (!empty($drained)) {
+                $this->packetQueue = array_merge($this->packetQueue, $drained);
+                continue;
+            }
+
             $data = $this->socket->recv($this->chunkSize + 256);
             if ($data === '' || $data === false) {
                 throw new TransferException("Conexión cerrada inesperadamente");

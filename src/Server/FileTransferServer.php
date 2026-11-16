@@ -593,7 +593,7 @@ final class FileTransferServer
             if ($server->exist($fd)) {
                 $this->logger?->debug("Sending download done for job {$jobId}");
                 $server->send($fd, $this->encoder->encodeDownloadDone($transferId, $total));
-            }else{
+            } else {
                 $this->logger?->debug("Job {$jobId}. Not found client on {$fd}");
             }
             $this->logger?->info("Finished sending file for job {$jobId}");
