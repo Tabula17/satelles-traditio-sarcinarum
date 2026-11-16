@@ -542,7 +542,7 @@ final class FileTransferServer
 
             // Resultado JSON o void: enviar directo
             if ($result->isVoid() || $result->hasData()) {
-                $this->logger?->debug("Job {$j->jobId} result: " . get_class($result));
+                $this->logger?->debug("Job {$j->jobId} result: " . (get_class($result) ?? 'null'));
                 $this->logger?->info("Job {$j->jobId} completed with result: " . json_encode($result->toArray()));
                 $server->send($fd, $this->encoder->encodeProcessResult($j->jobId, $result->toArray()));
                 unset($this->jobFds[$j->jobId]);
