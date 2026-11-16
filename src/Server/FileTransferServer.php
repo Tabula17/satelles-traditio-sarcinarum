@@ -591,7 +591,10 @@ final class FileTransferServer
                 Coroutine::sleep(0.001);
             }
             if ($server->exist($fd)) {
+                $this->logger?->debug("Sending download done for job {$jobId}");
                 $server->send($fd, $this->encoder->encodeDownloadDone($transferId, $total));
+            }else{
+                $this->logger?->debug("Job {$jobId}. Not found client on {$fd}");
             }
             $this->logger?->info("Finished sending file for job {$jobId}");
             unset($this->jobFds[$jobId]);
