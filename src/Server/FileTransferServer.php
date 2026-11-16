@@ -51,6 +51,9 @@ final class FileTransferServer
     /** @var (Closure(AbstractProcessJob, ProcessJobResult): void)|null Callback ejecutado al finalizar la ejecución de un job. */
     private ?Closure $doOnJobComplete = null;
 
+    private array $onServerStart = [];
+    private array $onServerStop = [];
+
     /**
      * @param TCPServerConfig $tcpServerConfig Configuración del servidor TCP (host, puerto, modo, opciones).
      * @param string $uploadDir Directorio de almacenamiento para archivos subidos.
@@ -94,6 +97,22 @@ final class FileTransferServer
                 $this->swoole->send($fd, $this->encoder->encodeProcessProgress($jobId, $pct, $msg));
             }
         });
+        return $this;
+    }
+
+    public function addOnStart(Closure $cb): self
+    {
+        if (!in_array($cb, $this->onServerStart, true)) {
+            $this->onServerStart[] = $cb;
+        }
+        return $this;
+    }
+
+    public function addOnStop(Closure $cb): self
+    {
+        if (!in_array($cb, $this->onServerStop, true)) {
+            $this->onServerStop[] = $cb;
+        }
         return $this;
     }
 
@@ -152,9 +171,24 @@ final class FileTransferServer
         $this->swoole->on('Receive', fn($s, $fd, $rid, $data) => $this->handleReceive($s, $fd, $data));
         $this->swoole->on('Close', fn($s, $fd) => $this->handleClose($fd));
         $this->logger?->info("Iniciando servidor de transferencia de archivos: {$this->tcpServerConfig->get('host')}:{$this->tcpServerConfig->get('port')}");
+        $this->swoole->on('Start', fn($s) => $this->handleOnStart());
+        $this->swoole->on('Shutdown', fn($s) => $this->handleOnStop());
         $this->swoole->start();
     }
 
+    private function handleOnStart(): void
+    {
+        foreach ($this->onServerStart as $cb) {
+            $cb($this->swoole);
+        }
+    }
+
+    private function handleOnStop(): void
+    {
+        foreach ($this->onServerStop as $cb) {
+            $cb($this->swoole);
+        }
+    }
     // ── Receive ───────────────────────────────────────────────────────────
 
     /**
