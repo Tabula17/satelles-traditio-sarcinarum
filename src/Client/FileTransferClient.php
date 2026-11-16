@@ -311,6 +311,7 @@ final class FileTransferClient
 
                 while (true) {
                     $cp = $this->receiveExpecting(PacketType::DOWNLOAD_CHUNK, PacketType::DOWNLOAD_DONE, PacketType::TRANSFER_ERROR);
+                    $this->logger->debug('Received chunk of type ' . $cp->type->name());
                     if ($cp->type === PacketType::TRANSFER_ERROR) {
                         throw new TransferException($cp->get('message'));
                     }
