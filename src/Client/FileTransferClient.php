@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Tabula17\Satelles\Traditio\Client;
 
 use JsonException;
+use Psr\Log\LoggerInterface;
 use Swoole\Coroutine\Client;
 use Tabula17\Satelles\Traditio\Exception\TransferException;
 use Tabula17\Satelles\Traditio\Job\{AbstractProcessJob, ProcessJobOutput, ProcessJobResult, ProcessJobStatus};
@@ -34,6 +35,7 @@ final class FileTransferClient
         private readonly float  $timeout = 30.0,
         private readonly int    $chunkSize = ChunkEngine::DEFAULT_CHUNK_SIZE,
         private readonly int    $maxRetries = 3,
+        private readonly ?LoggerInterface $logger = null
     )
     {
         $this->encoder = new PacketEncoder();
@@ -53,7 +55,7 @@ final class FileTransferClient
         if (!$this->socket->connect($this->host, $this->port)) {
             throw new TransferException("No se pudo conectar a {$this->host}:{$this->port}: {$this->socket->errMsg}");
         }
-        echo "Conectado a {$this->host}:{$this->port}\n";
+        $this->logger?->info("Connected to {$this->host}:{$this->port}");
     }
 
     /**
@@ -165,7 +167,7 @@ final class FileTransferClient
             'sha256' => $this->verifier->hashFile($f),
             'size' => filesize($f),
         ], $job->inputFiles);
-        echo "Enviando job {$job->getJobType()} (modo: {$job->mode->value})\n";
+        $this->logger?->info("Submitting job {$job->getJobType()} (mode: {$job->mode->value})");
         // Enviar PROCESS_REQUEST
         $this->send($this->encoder->encodeProcessRequest(
             $job->jobId, $job->getJobType(), $job->params,
@@ -175,13 +177,14 @@ final class FileTransferClient
 
         // Si hay archivos, esperar PROCESS_ACCEPT y subir chunks
         if ($job->hasInputFiles()) {
-            echo "Subiendo archivos de entrada...\n";
+            $this->logger?->info("Uploading input files");
             $accept = $this->receiveExpecting(PacketType::PROCESS_ACCEPT, PacketType::PROCESS_ERROR);
-            echo "Subida de archivos de entrada aceptada {$accept->type->name}\n";
+            $this->logger?->info("Input files upload accepted {$accept->type->name}");
+
             if ($accept->type === PacketType::PROCESS_ERROR) {
                 throw new TransferException("Job rechazado: " . $accept->get('message'));
             }
-            echo "Archivos de entrada:\n" . implode("\n", $job->inputFiles) . "\n";
+            $this->logger?->info("Input files uploaded: ". implode("\n", $job->inputFiles));
             foreach ($job->inputFiles as $filePath) {
                 $this->sendChunks($filePath, $job->jobId, 0);
                 $engine = new ChunkEngine($this->chunkSize);
@@ -269,7 +272,7 @@ final class FileTransferClient
      */
     private function waitForResult(string $jobId, ?string $outputPath, ?callable $onProgress): ProcessJobResult
     {
-        echo "Esperando resultado de job {$jobId}...\n";
+        $this->logger?->info("Waiting for job result {$jobId}");
         while (true) {
             $pkt = $this->receiveExpecting(
                 PacketType::PROCESS_PROCESSING,
@@ -279,7 +282,7 @@ final class FileTransferClient
                 PacketType::DOWNLOAD_START,
                 PacketType::TRANSFER_ERROR
             );
-            echo "Recibido: {$pkt->type->name}\n";
+            $this->logger?->info("Received packet: {$pkt->type->name}");
             if ($pkt->type === PacketType::PROCESS_ERROR || $pkt->type === PacketType::TRANSFER_ERROR) {
                 throw new TransferException("Job falló: " . $pkt->get('message'));
             }
@@ -361,7 +364,7 @@ final class FileTransferClient
         if ($this->socket->send($frame) === false) {
             throw new TransferException("Error al enviar: {$this->socket->errMsg}");
         }
-        echo "Enviado: " . strlen($frame) . " bytes\n";
+        $this->logger?->info("Sent: ". strlen($frame) . " bytes");
     }
 
     /**

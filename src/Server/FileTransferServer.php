@@ -358,8 +358,9 @@ final class FileTransferServer
         if ($this->doOnTransferComplete) {
             try {
                 ($this->doOnTransferComplete)($t);
-            }catch (\Throwable $e) {
+            } catch (\Throwable $e) {
                 $this->logger?->error("Error executing onTransferComplete callback for transfer {$t['id']}: {$e->getMessage()}");
+                $server->send($fd, $this->encoder->encodeTransferError($t['id'], $e->getMessage()));
                 $server->close($fd);
             }
         }
