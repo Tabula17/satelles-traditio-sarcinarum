@@ -335,30 +335,56 @@ final class FileTransferServer
             $this->logger?->error("Upload done for unknown transfer");
             return;
         }
+
         $type = $t['type'] ?? 'upload';
         $this->logger?->info("Upload done for {$t['id']} ({$type}) at {$t['path']}, verifying...");
+
         if (!empty($t['sha256'])) {
             try {
                 $this->verifier->verifyFile($t['path'], $t['sha256']);
             } catch (ChecksumException $e) {
                 $this->logger?->error("Upload failed for {$t['id']} ({$type}): {$e->getMessage()}");
                 $server->send($fd, $this->encoder->encodeTransferError($t['id'], $e->getMessage()));
+                unset($this->transfers[$fd]);
                 return;
             }
         }
+
         $this->logger?->info("Upload done for {$t['id']} ({$type}) at {$t['path']}, verified successfully");
-        // Si es parte de un process job, iniciar el procesamiento
+
+        // Manejo de jobs con archivos
         if ($type === 'process') {
-            $this->logger?->info("Upload done for {$t['id']} ({$type}) at {$t['path']}, starting job processing...");
-            $this->continueProcessJob($server, $fd, $t);
+            $this->transfers[$fd]['completed_files'][] = $t['path'];
+            $nextIndex = $t['current_file_index'] + 1;
+            $totalFiles = count($t['files_queue']);
+
+            // Si quedan más archivos por recibir del cliente
+            if ($nextIndex < $totalFiles) {
+                $nextFile = $t['files_queue'][$nextIndex];
+                $this->transfers[$fd]['current_file_index'] = $nextIndex;
+                $this->transfers[$fd]['path'] = $nextFile['path'];
+                $this->transfers[$fd]['size'] = $nextFile['size'];
+                $this->transfers[$fd]['sha256'] = $nextFile['sha256'];
+                $this->transfers[$fd]['received'] = 0;
+                $this->transfers[$fd]['hash_ctx'] = $this->verifier->newContext();
+
+                $this->logger?->info("File {$nextIndex}/{$totalFiles} uploaded for job {$t['id']}. Waiting for next file: {$nextFile['name']}");
+                return;
+            }
+
+            // Todos los archivos han sido recibidos
+            $this->logger?->info("All {$totalFiles} files uploaded for job {$t['id']}, starting job processing...");
+            $allFiles = $this->transfers[$fd]['completed_files'];
+            $this->continueProcessJob($server, $fd, $this->transfers[$fd], $allFiles);
             return;
         }
 
+        // Subida estándar de un archivo
         $server->send($fd, $this->encoder->encodeTransferOk($t['id'], $t['path']));
         if ($this->doOnTransferComplete) {
             try {
                 ($this->doOnTransferComplete)($t);
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 $this->logger?->error("Error executing onTransferComplete callback for transfer {$t['id']}: {$e->getMessage()}");
                 $server->send($fd, $this->encoder->encodeTransferError($t['id'], $e->getMessage()));
                 $server->close($fd);
@@ -429,30 +455,56 @@ final class FileTransferServer
         $jobType = $packet->require('job_type');
         $params = (array)$packet->get('params', []);
         $inputFiles = (array)$packet->get('input_files', []);
-        // FIX: leer metadatos de archivos (sha256 + size) enviados por el cliente
         $filesMeta = (array)$packet->get('input_files_meta', []);
         $mode = $packet->get('mode', ProcessJobMode::SYNC);
         $outputType = $packet->get('output_type', ProcessJobOutput::FILE);
+
         $this->logger?->info("Processing job {$jobId} of type {$jobType} with params: " . json_encode($params));
         $this->logger?->debug("Job {$jobId} all data: " . json_encode($packet->data));
-        // Si hay archivos de entrada, preparar recepción de chunks primero
+
+        // Si hay archivos de entrada, preparar recepción secuencial de los mismos
         if (!empty($inputFiles)) {
-            $stagingPath = $this->workDir . '/' . $jobId . '/_input';
+            $jobDir = $this->workDir . '/' . $jobId;
+            if (!is_dir($jobDir) && !mkdir($jobDir, 0755, true) && !is_dir($jobDir)) {
+                $server->send($fd, $this->encoder->encodeProcessError($jobId, "No se pudo crear el directorio de trabajo: {$jobDir}"));
+                return;
+            }
+
+            // Construir la cola de archivos a recibir
+            $filesQueue = [];
+            foreach ($inputFiles as $idx => $fileName) {
+                $safeName = preg_replace('/[^a-zA-Z0-9._\-]/', '_', basename($fileName));
+                $meta = $filesMeta[$idx] ?? [];
+                $filesQueue[] = [
+                    'name' => $safeName,
+                    'path' => $jobDir . '/' . $safeName,
+                    'size' => (int)($meta['size'] ?? 0),
+                    'sha256' => $meta['sha256'] ?? '',
+                ];
+            }
+
+            $firstFile = $filesQueue[0];
+
             $this->transfers[$fd] = [
                 'id' => $jobId,
-                'path' => $stagingPath,
-                'size' => (int)($filesMeta['size'] ?? 0),
-                'sha256' => $filesMeta['sha256'] ?? '',
-                'chunk_size' => ChunkEngine::DEFAULT_CHUNK_SIZE,
-                'received' => 0,
-                'hash_ctx' => $this->verifier->newContext(),
                 'type' => 'process',
                 'job_params' => $params,
                 'job_type' => $jobType,
                 'job_mode' => $mode,
                 'output_type' => $outputType,
+                'chunk_size' => ChunkEngine::DEFAULT_CHUNK_SIZE,
+                'files_queue' => $filesQueue,
+                'current_file_index' => 0,
+                'completed_files' => [],
+                // Estado del archivo actual en curso
+                'path' => $firstFile['path'],
+                'size' => $firstFile['size'],
+                'sha256' => $firstFile['sha256'],
+                'received' => 0,
+                'hash_ctx' => $this->verifier->newContext(),
             ];
-            $this->logger?->info("Job {$jobId} requires input files, waiting for upload...");
+
+            $this->logger?->info("Job {$jobId} requires " . count($filesQueue) . " input file(s), waiting for upload...");
             $server->send($fd, $this->encoder->encodeProcessAccept($jobId));
             return;
         }
@@ -470,12 +522,12 @@ final class FileTransferServer
      * @param array $t Metadatos acumulados de la transferencia del trabajo.
      * @throws JsonException Si ocurre un error de codificación JSON.
      */
-    private function continueProcessJob(Server $server, int $fd, array $t): void
+    private function continueProcessJob(Server $server, int $fd, array $t, array $inputFiles): void
     {
         $this->runJob(
             $server, $fd,
             $t['id'], $t['job_type'], $t['job_params'],
-            [$t['path']],
+            $inputFiles,
             $t['job_mode'], $t['output_type']
         );
         unset($this->transfers[$fd]);

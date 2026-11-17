@@ -32,11 +32,11 @@ final class FileTransferClient
      * @param int $maxRetries Número máximo de reintentos por chunk en caso de fallo o NACK.
      */
     public function __construct(
-        private readonly string $host,
-        private readonly int    $port,
-        private readonly float  $timeout = 30.0,
-        private readonly int    $chunkSize = ChunkEngine::DEFAULT_CHUNK_SIZE,
-        private readonly int    $maxRetries = 3,
+        private readonly string           $host,
+        private readonly int              $port,
+        private readonly float            $timeout = 30.0,
+        private readonly int              $chunkSize = ChunkEngine::DEFAULT_CHUNK_SIZE,
+        private readonly int              $maxRetries = 3,
         private readonly ?LoggerInterface $logger = null
     )
     {
@@ -186,7 +186,7 @@ final class FileTransferClient
             if ($accept->type === PacketType::PROCESS_ERROR) {
                 throw new TransferException("Job rechazado: " . $accept->get('message'));
             }
-            $this->logger?->info("Input files uploaded: ". implode("\n", $job->inputFiles));
+            $this->logger?->info("Input files uploaded: " . implode("\n", $job->inputFiles));
             foreach ($job->inputFiles as $filePath) {
                 $this->sendChunks($filePath, $job->jobId, 0);
                 $engine = new ChunkEngine($this->chunkSize);
@@ -271,6 +271,7 @@ final class FileTransferClient
      * @param (callable(float, ?string): void)|null $onProgress Callback opcional para notificaciones de progreso.
      * @return ProcessJobResult Resultado del trabajo.
      * @throws TransferException Si el trabajo falla, es rechazado o se interrumpe la transferencia.
+     * @throws JsonException
      */
     private function waitForResult(string $jobId, ?string $outputPath, ?callable $onProgress): ProcessJobResult
     {
@@ -306,14 +307,25 @@ final class FileTransferClient
 
             // DOWNLOAD_START: resultado es un archivo
             if ($pkt->type === PacketType::DOWNLOAD_START) {
-                $destPath = $outputPath ?? (sys_get_temp_dir() . '/' . $jobId . '_result');
+                $remoteFileName = $pkt->require('filename');
+
+                if ($outputPath !== null && is_dir($outputPath)) {
+                    $destPath = rtrim($outputPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $remoteFileName;
+                } elseif ($outputPath !== null) {
+                    // Si el resultado es ZIP pero el usuario pasó nombre con .pdf, corregir la extensión si es necesario
+                    $destPath = (pathinfo($remoteFileName, PATHINFO_EXTENSION) === 'zip' && pathinfo($outputPath, PATHINFO_EXTENSION) !== 'zip')
+                        ? preg_replace('/\.[^.]+$/', '.zip', $outputPath)
+                        : $outputPath;
+                } else {
+                    $destPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $remoteFileName;
+                }
+
                 $sha256 = $pkt->require('sha256');
                 $chunkSize = (int)$pkt->require('chunk_size');
                 $engine = new ChunkEngine($chunkSize);
 
                 while (true) {
                     $cp = $this->receiveExpecting(PacketType::DOWNLOAD_CHUNK, PacketType::DOWNLOAD_DONE, PacketType::TRANSFER_ERROR);
-                    $this->logger->debug('Received chunk of type ' . $cp->type->name());
                     if ($cp->type === PacketType::TRANSFER_ERROR) {
                         throw new TransferException($cp->get('message'));
                     }
@@ -367,7 +379,7 @@ final class FileTransferClient
         if ($this->socket->send($frame) === false) {
             throw new TransferException("Error al enviar: {$this->socket->errMsg}");
         }
-        $this->logger?->info("Sent: ". strlen($frame) . " bytes");
+        $this->logger?->info("Sent: " . strlen($frame) . " bytes");
     }
 
     /**
