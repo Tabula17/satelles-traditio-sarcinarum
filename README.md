@@ -103,6 +103,20 @@ run(function () {
 });
 ```
 
+Para usar el cliente fuera de una corrutina, selecciona el socket bloqueante:
+
+```php
+$client = new FileTransferClient(host: '127.0.0.1', port: 9501, blocking: true);
+$client->connect();
+try {
+    $result = $client->submitJob($job, '/path/local/result.pdf');
+} finally {
+    $client->disconnect();
+}
+```
+
+El modo de socket es independiente de `ProcessJobMode`: un job `ASYNC` también puede enviarse con el cliente bloqueante. Por defecto se sigue usando el cliente de corrutinas.
+
 ### Procesar archivos existentes en el servidor
 
 Habilita un directorio dedicado de archivos de entrada al construir el servidor:

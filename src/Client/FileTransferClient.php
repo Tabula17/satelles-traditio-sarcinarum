@@ -5,19 +5,20 @@ namespace Tabula17\Satelles\Traditio\Client;
 
 use JsonException;
 use Psr\Log\LoggerInterface;
-use Swoole\Coroutine\Client;
+use Swoole\Client as BlockingClient;
+use Swoole\Coroutine\Client as CoroutineClient;
 use Tabula17\Satelles\Traditio\Exception\TransferException;
 use Tabula17\Satelles\Traditio\Job\{AbstractProcessJob, ProcessJobOutput, ProcessJobResult, ProcessJobStatus};
 use Tabula17\Satelles\Traditio\Protocol\{FrameBuffer, Packet, PacketEncoder, PacketType};
 use Tabula17\Satelles\Traditio\Transfer\{ChunkEngine, ChecksumVerifier};
 
 /**
- * Cliente TCP basado en corrutinas de Swoole para transferencia de archivos
+ * Cliente TCP de Swoole para transferencia de archivos
  * y envío de trabajos de procesamiento (jobs).
  */
 final class FileTransferClient
 {
-    private Client $socket;
+    private CoroutineClient|BlockingClient $socket;
     private PacketEncoder $encoder;
     private ChecksumVerifier $verifier;
     private FrameBuffer $buffer;
@@ -30,6 +31,7 @@ final class FileTransferClient
      * @param float $timeout Tiempo máximo de espera en segundos para operaciones de socket.
      * @param int $chunkSize Tamaño de cada fragmento (chunk) en bytes para la transferencia de archivos.
      * @param int $maxRetries Número máximo de reintentos por chunk en caso de fallo o NACK.
+     * @param bool $blocking Utiliza Swoole\Client fuera de un entorno de corrutinas.
      */
     public function __construct(
         private readonly string           $host,
@@ -37,7 +39,8 @@ final class FileTransferClient
         private readonly float            $timeout = 30.0,
         private readonly int              $chunkSize = ChunkEngine::DEFAULT_CHUNK_SIZE,
         private readonly int              $maxRetries = 3,
-        private readonly ?LoggerInterface $logger = null
+        private readonly ?LoggerInterface $logger = null,
+        private readonly bool              $blocking = false
     )
     {
         $this->encoder = new PacketEncoder();
@@ -46,16 +49,16 @@ final class FileTransferClient
     }
 
     /**
-     * Establece la conexión TCP con el servidor usando corrutinas de Swoole.
+     * Establece la conexión TCP con el servidor.
      *
      * @throws TransferException Si no se puede conectar al servidor.
      */
     public function connect(int $sock_type = SWOOLE_SOCK_TCP): void
     {
-        $this->socket = new Client($sock_type);
+        $this->socket = $this->blocking ? new BlockingClient($sock_type) : new CoroutineClient($sock_type);
         $this->socket->set(['timeout' => $this->timeout]);
-        if (!$this->socket->connect($this->host, $this->port)) {
-            throw new TransferException("No se pudo conectar a {$this->host}:{$this->port}: {$this->socket->errMsg}");
+        if (!$this->socket->connect($this->host, $this->port, $this->timeout)) {
+            throw new TransferException("No se pudo conectar a {$this->host}:{$this->port}: " . swoole_strerror($this->socket->errCode));
         }
         $this->logger?->info("Connected to {$this->host}:{$this->port}");
     }
@@ -377,8 +380,14 @@ final class FileTransferClient
      */
     private function send(string $frame): void
     {
-        if ($this->socket->send($frame) === false) {
-            throw new TransferException("Error al enviar: {$this->socket->errMsg}");
+        $offset = 0;
+        $length = strlen($frame);
+        while ($offset < $length) {
+            $sent = $this->socket->send(substr($frame, $offset));
+            if ($sent === false || $sent === 0) {
+                throw new TransferException("Error al enviar: " . swoole_strerror($this->socket->errCode));
+            }
+            $offset += $sent;
         }
         $this->logger?->info("Sent: " . strlen($frame) . " bytes");
     }
@@ -406,7 +415,9 @@ final class FileTransferClient
                 continue;
             }
 
-            $data = $this->socket->recv($this->chunkSize + 256);
+            $data = $this->blocking
+                ? $this->socket->recv($this->chunkSize + 256)
+                : $this->socket->recv($this->timeout);
             if ($data === '' || $data === false) {
                 throw new TransferException("Conexión cerrada inesperadamente");
             }
