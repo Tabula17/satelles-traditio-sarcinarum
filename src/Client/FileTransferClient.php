@@ -50,9 +50,9 @@ final class FileTransferClient
      *
      * @throws TransferException Si no se puede conectar al servidor.
      */
-    public function connect(): void
+    public function connect(int $sock_type = SWOOLE_SOCK_TCP): void
     {
-        $this->socket = new Client(SWOOLE_SOCK_TCP);
+        $this->socket = new Client($sock_type);
         $this->socket->set(['timeout' => $this->timeout]);
         if (!$this->socket->connect($this->host, $this->port)) {
             throw new TransferException("No se pudo conectar a {$this->host}:{$this->port}: {$this->socket->errMsg}");
