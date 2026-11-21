@@ -152,6 +152,7 @@ final class FileTransferClient
      * en `$outputPath` si la salida es de tipo archivo.
      * En modo asíncrono (ASYNC), retorna inmediatamente tras la confirmación de encolado.
      * Si el job tiene archivos de entrada, los sube antes de comenzar el procesamiento.
+     * Las rutas en serverInputFiles se resuelven en el servidor y no se suben.
      *
      * @param AbstractProcessJob $job Instancia del trabajo a procesar.
      * @param string|null $outputPath Ruta local opcional donde guardar el archivo resultante (solo SYNC).
@@ -174,7 +175,7 @@ final class FileTransferClient
         $this->send($this->encoder->encodeProcessRequest(
             $job->jobId, $job->getJobType(), $job->params,
             array_map('basename', $job->inputFiles),
-            $job->mode->value, $job->outputType->value, $filesMeta
+            $job->mode->value, $job->outputType->value, $filesMeta, $job->serverInputFiles
         ));
 
         // Si hay archivos, esperar PROCESS_ACCEPT y subir chunks

@@ -103,6 +103,29 @@ run(function () {
 });
 ```
 
+### Procesar archivos existentes en el servidor
+
+Habilita un directorio dedicado de archivos de entrada al construir el servidor:
+
+```php
+$server = new FileTransferServer($tcp, serverInputDir: '/srv/templates');
+```
+
+El cliente indica rutas relativas a ese directorio en `serverInputFiles`; no se suben archivos:
+
+```php
+$job = new MyJob(
+    params: ['format' => 'pdf'],
+    serverInputFiles: ['informes/plantilla.odt'],
+    mode: ProcessJobMode::SYNC
+);
+$result = $client->submitJob($job, '/path/local/result.pdf');
+```
+
+El handler recibe las rutas resueltas en `$job->inputFiles`. Se pueden combinar con `inputFiles` locales: primero se entregan los archivos del servidor y después los subidos. Solo se permiten archivos legibles dentro del directorio configurado, incluidos los destinos de enlaces simbólicos. Mantén ese directorio protegido contra modificaciones no confiables y ten en cuenta que debe seguir disponible hasta que termine el job.
+
+Para procesar en cola usa `ProcessJobMode::ASYNC`, consulta `jobStatus($job->jobId)` y, cuando esté `completed`, descarga con `fetchJobResult($job->jobId, '/path/local/result.pdf')`. Ambos extremos deben actualizarse para usar `serverInputFiles`.
+
 ## Scripts y Comandos
 
 - **Ejemplos**: Puedes ver un ejemplo funcional completo en `examples/example.php`.

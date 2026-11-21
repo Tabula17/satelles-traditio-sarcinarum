@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tabula17\Satelles\Traditio\Server;
 
 use Closure;
+use InvalidArgumentException;
 use JsonException;
 use Tabula17\Satelles\Traditio\Exception\{ChecksumException, ProtocolException};
 use Tabula17\Satelles\Traditio\Job\{AbstractProcessJob,
@@ -59,13 +60,15 @@ final class FileTransferServer
      * @param string $uploadDir Directorio de almacenamiento para archivos subidos.
      * @param string $workDir Directorio temporal de trabajo para la ejecución de jobs.
      * @param LoggerInterface|null $logger Logger PSR-3 opcional para trazabilidad y depuración.
+     * @param string|null $serverInputDir Directorio autorizado para archivos existentes; null deshabilita esta opción.
      * @throws RuntimeException Si no se pueden crear los directorios de subida o trabajo.
      */
     public function __construct(
         private readonly TCPServerConfig  $tcpServerConfig,
         private readonly string           $uploadDir = '/tmp/sft_uploads',
         private readonly string           $workDir = '/tmp/sft_work',
-        private readonly ?LoggerInterface $logger = null
+        private readonly ?LoggerInterface $logger = null,
+        private readonly ?string          $serverInputDir = null
     )
     {
         $this->encoder = new PacketEncoder();
@@ -469,8 +472,19 @@ final class FileTransferServer
         $params = (array)$packet->get('params', []);
         $inputFiles = (array)$packet->get('input_files', []);
         $filesMeta = (array)$packet->get('input_files_meta', []);
-        $mode = $packet->get('mode', ProcessJobMode::SYNC);
-        $outputType = $packet->get('output_type', ProcessJobOutput::FILE);
+        $mode = $packet->get('mode', ProcessJobMode::SYNC->value);
+        $outputType = $packet->get('output_type', ProcessJobOutput::FILE->value);
+
+        try {
+            $serverInputFiles = $packet->get('server_input_files', []);
+            if (!is_array($serverInputFiles) || !array_is_list($serverInputFiles)) {
+                throw new InvalidArgumentException('Lista de archivos del servidor inválida');
+            }
+            $serverInputFiles = $this->resolveServerInputFiles($serverInputFiles);
+        } catch (InvalidArgumentException $e) {
+            $server->send($fd, $this->encoder->encodeProcessError($jobId, $e->getMessage()));
+            return;
+        }
 
         $this->logger?->info("Processing job {$jobId} of type {$jobType} with params: " . json_encode($params));
         $this->logger?->debug("Job {$jobId} all data: " . json_encode($packet->data));
@@ -508,7 +522,7 @@ final class FileTransferServer
                 'chunk_size' => ChunkEngine::DEFAULT_CHUNK_SIZE,
                 'files_queue' => $filesQueue,
                 'current_file_index' => 0,
-                'completed_files' => [],
+                'completed_files' => $serverInputFiles,
                 // Estado del archivo actual en curso
                 'path' => $firstFile['path'],
                 'size' => $firstFile['size'],
@@ -524,7 +538,30 @@ final class FileTransferServer
 
         // Sin archivos: ejecutar directamente
         $this->jobFds[$jobId] = $fd;
-        $this->runJob($server, $fd, $jobId, $jobType, $params, [], $mode, $outputType);
+        $this->runJob($server, $fd, $jobId, $jobType, $params, $serverInputFiles, $mode, $outputType);
+    }
+
+    private function resolveServerInputFiles(array $files): array
+    {
+        if ($files === []) return [];
+
+        $root = $this->serverInputDir === null ? false : realpath($this->serverInputDir);
+        if ($root === false || !is_dir($root)) {
+            throw new InvalidArgumentException('Directorio de archivos del servidor no configurado');
+        }
+        $prefix = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        $resolved = [];
+        foreach ($files as $file) {
+            if (!is_string($file) || $file === '' || str_contains($file, "\0") || str_starts_with($file, '/')) {
+                throw new InvalidArgumentException('Ruta de archivo del servidor inválida');
+            }
+            $path = realpath($prefix . $file);
+            if ($path === false || !str_starts_with($path, $prefix) || !is_file($path) || !is_readable($path)) {
+                throw new InvalidArgumentException('Archivo del servidor no disponible o fuera del directorio autorizado');
+            }
+            $resolved[] = $path;
+        }
+        return $resolved;
     }
 
     /**
@@ -591,6 +628,10 @@ final class FileTransferServer
             $this->logger?->info("Job {$j->jobId} finished: " . ($result->success ? 'OK' : 'ERROR'));
             if ($this->doOnJobComplete) {
                 ($this->doOnJobComplete)($j, $result);
+            }
+            if (!$j->isSync()) {
+                unset($this->jobFds[$j->jobId]);
+                return;
             }
             $this->logger?->debug("Job {$j->jobId} result: " . var_export($result, true));
             if (!$fd || !$server->exist($fd)) {
@@ -698,6 +739,11 @@ final class FileTransferServer
 
         if (!$result) {
             $server->send($fd, $this->encoder->encodeProcessError($jobId, 'Resultado no encontrado'));
+            return;
+        }
+
+        if (!$result->success) {
+            $server->send($fd, $this->encoder->encodeProcessError($jobId, $result->errorMessage ?? 'Error'));
             return;
         }
 

@@ -36,6 +36,7 @@ abstract class AbstractProcessJob extends AbstractJob
      * @param string|null $jobId
      * @param int $maxAttempts
      * @param int $priority
+     * @param array $serverInputFiles Rutas relativas al directorio autorizado del servidor.
      */
     public function __construct(
         public readonly array|ArrayAccess $params = [],
@@ -45,6 +46,7 @@ abstract class AbstractProcessJob extends AbstractJob
         ?string                           $jobId = null,
         public readonly int               $maxAttempts = 3,
         public readonly int               $priority = 0,
+        public readonly array             $serverInputFiles = [],
     )
     {
         $this->jobId = $jobId ?? 12
@@ -143,6 +145,7 @@ abstract class AbstractProcessJob extends AbstractJob
             'job_type' => $this->getJobType(),
             'params' => $this->params,
             'input_files' => array_map('basename', $this->inputFiles),
+            'server_input_files' => $this->serverInputFiles,
             'mode' => $this->mode,
             'output_type' => $this->outputType,
             'priority' => $this->priority,
