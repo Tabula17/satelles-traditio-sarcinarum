@@ -140,6 +140,19 @@ final class FileTransferServer
         return $this;
     }
 
+    /**
+     * @param string $host
+     * @param int $port
+     * @param int $sockType
+     * @return self
+     */
+    public function listen(string $host, int $port, int $sockType): self
+    {
+        $this->swoole->addlistener($host, $port, $sockType);
+        return $this;
+
+    }
+
     // ── Ciclo de vida ─────────────────────────────────────────────────────
 
     /**
@@ -188,18 +201,6 @@ final class FileTransferServer
         foreach ($this->onServerStop as $cb) {
             $cb($this->swoole);
         }
-    }
-
-    /**
-     * @param string $host
-     * @param int $port
-     * @param int $sockType
-     * @return void
-     */
-    public function listen(string $host, int $port, int $sockType): void
-    {
-        $this->swoole->addlistener($host, $port, $sockType);
-
     }
     // ── Receive ───────────────────────────────────────────────────────────
 
