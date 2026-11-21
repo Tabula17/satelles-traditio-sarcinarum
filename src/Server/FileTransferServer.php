@@ -189,6 +189,18 @@ final class FileTransferServer
             $cb($this->swoole);
         }
     }
+
+    /**
+     * @param string $host
+     * @param int $port
+     * @param int $sockType
+     * @return void
+     */
+    public function listen(string $host, int $port, int $sockType): void
+    {
+        $this->swoole->addlistener($host, $port, $sockType);
+
+    }
     // ── Receive ───────────────────────────────────────────────────────────
 
     /**
