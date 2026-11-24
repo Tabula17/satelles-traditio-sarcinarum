@@ -8,17 +8,25 @@ use Tabula17\Satelles\Utilis\Job\AbstractJobResult;
 
 final class ProcessJobResult extends AbstractJobResult
 {
+    public ProcessJobOutput $outputType
+        {
+            set(ProcessJobOutput|string $value) {
+                $this->outputType = is_string($value) ? ProcessJobOutput::from($value) : $value;
+            }
+        }
+
     public function __construct(
-        string                           $jobId,
-        public readonly bool             $success,
-        public readonly ProcessJobOutput $outputType,
-        public readonly ?string          $outputFile = null,
-        public readonly ?array           $outputData = null,
-        public readonly ?string          $errorMessage = null,
-        public readonly float            $durationMs = 0.0,
+        string                  $jobId,
+        public readonly bool    $success,
+        ProcessJobOutput|string $outputType,
+        public readonly ?string $outputFile = null,
+        public readonly ?array  $outputData = null,
+        public readonly ?string $errorMessage = null,
+        public readonly float   $durationMs = 0.0,
     )
     {
         $this->jobId = $jobId;
+        $this->outputType = $outputType;
         parent::__construct();
     }
 
