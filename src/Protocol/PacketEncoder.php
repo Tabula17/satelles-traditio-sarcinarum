@@ -76,10 +76,10 @@ final class PacketEncoder
 
     // ── Download ──────────────────────────────────────────────────────────
 
-    public function encodeDownloadRequest(string $filePath, ?int $resumeOffset = null): string
+    public function encodeDownloadRequest(string $filePath, ?int $resumeOffset = null, bool $deleteFile = false): string
     {
         return $this->frame(PacketType::DOWNLOAD_REQUEST, json_encode([
-            'file_path' => $filePath, 'resume_offset' => $resumeOffset,
+            'file_path' => $filePath, 'resume_offset' => $resumeOffset, 'delete_file' => $deleteFile
         ], JSON_THROW_ON_ERROR));
     }
 

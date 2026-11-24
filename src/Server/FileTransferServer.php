@@ -441,13 +441,14 @@ final class FileTransferServer
         $fileSize = filesize($filePath);
         $sha256 = $this->verifier->hashFile($filePath);
         $chunkSize = ChunkEngine::DEFAULT_CHUNK_SIZE;
+        $deleteFile = $packet->get('delete_file', false);
 
         $filePath
             |> basename(...)
             |> (fn($x) => $this->encoder->encodeDownloadStart($transferId, $x, $fileSize, mime_content_type($filePath) ?: 'application/octet-stream', $chunkSize, $sha256))
             |> (static fn($x) => $server->send($fd, $x));
 
-        Coroutine::create(function () use ($server, $fd, $filePath, $transferId, $chunkSize) {
+        Coroutine::create(function () use ($deleteFile, $server, $fd, $filePath, $transferId, $chunkSize) {
             $engine = new ChunkEngine($chunkSize);
             $total = 0;
             foreach ($engine->readChunks($filePath) as $chunk) {
@@ -460,6 +461,9 @@ final class FileTransferServer
             }
             if ($server->exist($fd)) {
                 $server->send($fd, $this->encoder->encodeDownloadDone($transferId, $total));
+                if($deleteFile) {
+                    unlink($filePath);
+                }
             }
         });
     }
@@ -668,7 +672,7 @@ final class FileTransferServer
                 // Resultado archivo: hacer download al cliente
                 if ($result->hasFile()) {
                     $this->logger?->info("Job {$j->jobId} completed with file: {$result->outputFile}");
-                    $this->streamResultToClient($server, $fd, $j->jobId, $result->outputFile);
+                    $this->streamResultToClient($server, $fd, $j->jobId, $result->outputFile, true);
                 }
             });
         } catch (Throwable $exception) {
@@ -686,7 +690,7 @@ final class FileTransferServer
      * @param string $filePath Ruta local del archivo a transmitir.
      * @throws RandomException
      */
-    private function streamResultToClient(Server $server, int $fd, string $jobId, string $filePath): void
+    private function streamResultToClient(Server $server, int $fd, string $jobId, string $filePath, bool $deleteFile = false): void
     {
         $transferId = $this->uuid();
         $fileSize = filesize($filePath);
@@ -698,7 +702,7 @@ final class FileTransferServer
             |> (fn($x) => $this->encoder->encodeDownloadStart($transferId, $x, $fileSize, mime_content_type($filePath) ?: 'application/octet-stream', $chunkSize, $sha256))
             |> (static fn($x) => $server->send($fd, $x));
 
-        Coroutine::create(function () use ($server, $fd, $filePath, $transferId, $chunkSize, $jobId) {
+        Coroutine::create(function () use ($deleteFile, $server, $fd, $filePath, $transferId, $chunkSize, $jobId) {
             $engine = new ChunkEngine($chunkSize);
             $total = 0;
             foreach ($engine->readChunks($filePath) as $chunk) {
@@ -713,11 +717,15 @@ final class FileTransferServer
             if ($server->exist($fd)) {
                 $this->logger?->debug("Sending download done for job {$jobId}");
                 $server->send($fd, $this->encoder->encodeDownloadDone($transferId, $total));
+                if ($deleteFile) {
+                    unlink($filePath);
+                }
             } else {
                 $this->logger?->debug("Job {$jobId}. Not found client on {$fd}");
             }
             $this->logger?->info("Finished sending file for job {$jobId}");
             unset($this->jobFds[$jobId]);
+
         });
     }
 
@@ -763,7 +771,7 @@ final class FileTransferServer
 
         if ($result->hasFile()) {
             $this->jobFds[$jobId] = $fd;
-            $this->streamResultToClient($server, $fd, $jobId, $result->outputFile);
+            $this->streamResultToClient($server, $fd, $jobId, $result->outputFile, true);
         } else {
             $server->send($fd, $this->encoder->encodeProcessResult($jobId, $result->toArray()));
             $this->jobManager->cleanup($jobId);
