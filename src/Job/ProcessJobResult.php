@@ -30,7 +30,7 @@ final class ProcessJobResult extends AbstractJobResult
         parent::__construct();
     }
 
-    public static function success(string $jobId, ProcessJobOutput $outputType, ?string $outputFile = null, ?array $outputData = null, float $durationMs = 0.0): self
+    public static function success(string $jobId, string|ProcessJobOutput $outputType, ?string $outputFile = null, ?array $outputData = null, float $durationMs = 0.0): self
     {
         return new self(jobId: $jobId, success: true, outputType: $outputType, outputFile: $outputFile, outputData: $outputData, durationMs: $durationMs);
     }
