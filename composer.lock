@@ -12,12 +12,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/Seldaek/monolog.git",
-                "reference": "3bed304b1905fed5c30d172872f4d890cbb03c6a"
+                "reference": "6d4cf3a1199b8fa9e38fdb540569579354242fc7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Seldaek/monolog/zipball/3bed304b1905fed5c30d172872f4d890cbb03c6a",
-                "reference": "3bed304b1905fed5c30d172872f4d890cbb03c6a",
+                "url": "https://api.github.com/repos/Seldaek/monolog/zipball/6d4cf3a1199b8fa9e38fdb540569579354242fc7",
+                "reference": "6d4cf3a1199b8fa9e38fdb540569579354242fc7",
                 "shasum": ""
             },
             "require": {
@@ -110,7 +110,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-10-05T13:02:04+00:00"
+            "time": "2026-11-19T13:33:04+00:00"
         },
         {
             "name": "psr/log",
@@ -169,12 +169,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/Tabula17/satelles-nexus-utilis.git",
-                "reference": "85ada25d3e4f1918befc6bd9454bfb99a9512559"
+                "reference": "436c9f92dbe62cdeac6ec26ed6524a8f1b10d2e7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Tabula17/satelles-nexus-utilis/zipball/85ada25d3e4f1918befc6bd9454bfb99a9512559",
-                "reference": "85ada25d3e4f1918befc6bd9454bfb99a9512559",
+                "url": "https://api.github.com/repos/Tabula17/satelles-nexus-utilis/zipball/436c9f92dbe62cdeac6ec26ed6524a8f1b10d2e7",
+                "reference": "436c9f92dbe62cdeac6ec26ed6524a8f1b10d2e7",
                 "shasum": "",
                 "mirrors": [
                     {
@@ -256,7 +256,7 @@
                 "source": "https://github.com/Tabula17/satelles-nexus-utilis/tree/main",
                 "issues": "https://github.com/Tabula17/satelles-nexus-utilis/issues"
             },
-            "time": "2026-10-19T17:58:41+00:00"
+            "time": "2026-11-17T15:44:01+00:00"
         },
         {
             "name": "xvii/satelles-utilis-proelio",
@@ -264,12 +264,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/Tabula17/satelles-utilis-proelio.git",
-                "reference": "0c37d0fcbce02c84f088ed5885db949834601c50"
+                "reference": "c3eb6de51429c05a15788bf2bd6d4e86e48b0622"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Tabula17/satelles-utilis-proelio/zipball/0c37d0fcbce02c84f088ed5885db949834601c50",
-                "reference": "0c37d0fcbce02c84f088ed5885db949834601c50",
+                "url": "https://api.github.com/repos/Tabula17/satelles-utilis-proelio/zipball/c3eb6de51429c05a15788bf2bd6d4e86e48b0622",
+                "reference": "c3eb6de51429c05a15788bf2bd6d4e86e48b0622",
                 "shasum": "",
                 "mirrors": [
                     {
@@ -328,7 +328,7 @@
                 "source": "https://github.com/Tabula17/satelles-utilis-proelio/tree/main",
                 "issues": "https://github.com/Tabula17/satelles-utilis-proelio/issues"
             },
-            "time": "2026-10-08T12:57:12+00:00"
+            "time": "2026-11-19T14:58:06+00:00"
         }
     ],
     "packages-dev": [
@@ -399,12 +399,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/nikic/PHP-Parser.git",
-                "reference": "1ee86c89e58a23810602e78ca445784bb7b2ad3e"
+                "reference": "24c72b4d84130ea4ae01b926631faf53f6aea7e0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/1ee86c89e58a23810602e78ca445784bb7b2ad3e",
-                "reference": "1ee86c89e58a23810602e78ca445784bb7b2ad3e",
+                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/24c72b4d84130ea4ae01b926631faf53f6aea7e0",
+                "reference": "24c72b4d84130ea4ae01b926631faf53f6aea7e0",
                 "shasum": ""
             },
             "require": {
@@ -449,7 +449,7 @@
                 "issues": "https://github.com/nikic/PHP-Parser/issues",
                 "source": "https://github.com/nikic/PHP-Parser/tree/master"
             },
-            "time": "2026-10-27T20:07:37+00:00"
+            "time": "2026-11-22T11:40:28+00:00"
         },
         {
             "name": "phar-io/manifest",
@@ -897,12 +897,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sebastianbergmann/phpunit.git",
-                "reference": "9311414e9b6143fd85a07403eaf4b0a7774d9bd8"
+                "reference": "0c08d4842ad534da72ea7f3f1186f913e74f3924"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/9311414e9b6143fd85a07403eaf4b0a7774d9bd8",
-                "reference": "9311414e9b6143fd85a07403eaf4b0a7774d9bd8",
+                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/0c08d4842ad534da72ea7f3f1186f913e74f3924",
+                "reference": "0c08d4842ad534da72ea7f3f1186f913e74f3924",
                 "shasum": ""
             },
             "require": {
@@ -982,7 +982,7 @@
                     "type": "other"
                 }
             ],
-            "time": "2026-11-03T06:09:15+00:00"
+            "time": "2026-11-23T07:03:39+00:00"
         },
         {
             "name": "sebastian/cli-parser",

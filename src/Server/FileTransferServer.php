@@ -151,11 +151,16 @@ final class FileTransferServer
      */
     public function listen(string $host, int $port, int $sockType): self
     {
-        $this->swoole->addlistener($host, $port, $sockType);
+        if (isset($this->swoole)) {
+            $this->swoole->addlistener($host, $port, $sockType);
+        } else {
+            $this->listeners[] = [$host, $port, $sockType];
+        }
         return $this;
 
     }
 
+    private array $listeners = [];
     // ── Ciclo de vida ─────────────────────────────────────────────────────
 
     /**
@@ -181,6 +186,10 @@ final class FileTransferServer
             mode: $this->tcpServerConfig->get('mode') ?? SWOOLE_PROCESS,
             sock_type: $this->tcpServerConfig->get('type') ?? SWOOLE_SOCK_TCP
         );
+        while (!empty($this->listeners)) {
+            $listener = array_shift($this->listeners);
+            $this->swoole->addlistener($listener[0], $listener[1], $listener[2]);
+        }
         $this->swoole->set($serverOptions);
 
         $this->swoole->on('Connect', fn($s, $fd) => $this->buffers[$fd] = new FrameBuffer());
