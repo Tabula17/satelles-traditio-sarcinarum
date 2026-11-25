@@ -42,7 +42,7 @@ final class FileTransferClient
         private readonly int              $chunkSize = ChunkEngine::DEFAULT_CHUNK_SIZE,
         private readonly int              $maxRetries = 3,
         private readonly ?LoggerInterface $logger = null,
-        private readonly bool              $blocking = false,
+        private readonly bool             $blocking = false,
         ClientTlsConfig|array|null        $tls = null
     )
     {
@@ -326,10 +326,10 @@ final class FileTransferClient
                 if ($outputPath !== null && is_dir($outputPath)) {
                     $destPath = rtrim($outputPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $remoteFileName;
                 } elseif ($outputPath !== null) {
-                    // Si el resultado es ZIP pero el usuario pasó nombre con .pdf, corregir la extensión si es necesario
-                    $destPath = (pathinfo($remoteFileName, PATHINFO_EXTENSION) === 'zip' && pathinfo($outputPath, PATHINFO_EXTENSION) !== 'zip')
-                        ? preg_replace('/\.[^.]+$/', '.zip', $outputPath)
-                        : $outputPath;
+                    if (pathinfo($remoteFileName, PATHINFO_EXTENSION) !== pathinfo($outputPath, PATHINFO_EXTENSION)) {
+                        $outputPath = preg_replace('/\.[^.]+$/', '.' . pathinfo($remoteFileName, PATHINFO_EXTENSION), $outputPath);
+                    }
+                    $destPath = $outputPath;
                 } else {
                     $destPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $remoteFileName;
                 }
