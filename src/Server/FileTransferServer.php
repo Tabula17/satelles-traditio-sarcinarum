@@ -478,7 +478,7 @@ final class FileTransferServer
             }
             if ($server->exist($fd)) {
                 $server->send($fd, $this->encoder->encodeDownloadDone($transferId, $total));
-                if($deleteFile) {
+                if ($deleteFile) {
                     unlink($filePath);
                 }
             }
@@ -694,6 +694,8 @@ final class FileTransferServer
                         $server, $fd, $j->jobId, $result->outputFile, true,
                         $this->jobInputs[$j->jobId] ?? []
                     );
+                } else {
+                    throw new \Tabula17\Satelles\Utilis\Exception\RuntimeException("Job {$j->jobId} completed without result");
                 }
             });
         } catch (Throwable $exception) {
