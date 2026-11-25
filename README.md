@@ -115,6 +115,48 @@ try {
 }
 ```
 
+### Conexión segura (TLS/mTLS)
+
+El protocolo de frames no cambia: Swoole negocia TLS antes de que se envíe la primera trama. No hace falta HTTP ni una capa de autenticación aplicación.
+Para **mTLS** (servidor y cliente se identifican mutuamente) basta con certificados y una CA:
+
+```php
+use Tabula17\Satelles\Utilis\Config\TCPSSLConfig;
+use Tabula17\Satelles\Utilis\Config\TCPServerConfig;
+
+$tcp = new TCPServerConfig(
+    host: '0.0.0.0',
+    port: 9501,
+    ssl: TCPSSLConfig::fromArray([
+        'ssl_cert_file' => '/etc/sft/server.crt',
+        'ssl_key_file'  => '/etc/sft/server.key',
+        'ssl_client_cert_file' => '/etc/sft/ca.crt', // CA que firma los clientes
+        'ssl_verify_peer' => true,
+    ]),
+);
+
+$server = new FileTransferServer($tcp, '/tmp/sft_uploads', '/tmp/sft_work');
+$server->start();
+```
+
+```php
+$client = new FileTransferClient(
+    host: 'sft.internal',
+    port: 9501,
+    tls: [
+        'caFile' => '/etc/sft/ca.crt',
+        'certFile' => '/etc/sft/client-a.crt',
+        'keyFile' => '/etc/sft/client-a.key',
+        'hostName' => 'sft.internal', // debe coincidir con el SAN del certificado del servidor
+    ],
+);
+$client->connect();
+```
+
+Si solo querés cifrado y verificar el servidor, omití `ssl_client_cert_file`/`ssl_verify_peer` en el servidor y `certFile`/`keyFile` en el cliente. Para certificados autofirmados en desarrollo, agregá `'ssl_allow_self_signed' => true` en ambos extremos; no lo uses en producción.
+
+`ssl_client_cert_file` es la **ruta al CA** dentro de `TCPSSLConfig` (también se acepta en `options` por compatibilidad). Si falta y `ssl_verify_peer` está activo, el servidor falla temprano con un mensaje claro en lugar de arrancar en claro.
+
 El modo de socket es independiente de `ProcessJobMode`: un job `ASYNC` también puede enviarse con el cliente bloqueante. Por defecto se sigue usando el cliente de corrutinas.
 
 ### Procesar archivos existentes en el servidor

@@ -22,6 +22,7 @@ final class FileTransferClient
     private PacketEncoder $encoder;
     private ChecksumVerifier $verifier;
     private FrameBuffer $buffer;
+    private readonly ?ClientTlsConfig $tls;
     /** @var Packet[] */
     private array $packetQueue = [];
 
@@ -32,6 +33,7 @@ final class FileTransferClient
      * @param int $chunkSize Tamaño de cada fragmento (chunk) en bytes para la transferencia de archivos.
      * @param int $maxRetries Número máximo de reintentos por chunk en caso de fallo o NACK.
      * @param bool $blocking Utiliza Swoole\Client fuera de un entorno de corrutinas.
+     * @param ClientTlsConfig|array<string, mixed>|null $tls Configuración TLS/mTLS; null conserva TCP en claro.
      */
     public function __construct(
         private readonly string           $host,
@@ -40,12 +42,14 @@ final class FileTransferClient
         private readonly int              $chunkSize = ChunkEngine::DEFAULT_CHUNK_SIZE,
         private readonly int              $maxRetries = 3,
         private readonly ?LoggerInterface $logger = null,
-        private readonly bool              $blocking = false
+        private readonly bool              $blocking = false,
+        ClientTlsConfig|array|null        $tls = null
     )
     {
         $this->encoder = new PacketEncoder();
         $this->verifier = new ChecksumVerifier();
         $this->buffer = new FrameBuffer();
+        $this->tls = is_array($tls) ? ClientTlsConfig::fromArray($tls) : $tls;
     }
 
     /**
@@ -55,12 +59,18 @@ final class FileTransferClient
      */
     public function connect(int $sock_type = SWOOLE_SOCK_TCP): void
     {
+        $options = ['timeout' => $this->timeout];
+        if ($this->tls !== null) {
+            $sock_type |= SWOOLE_SSL;
+            $options += $this->tls->toSwooleOptions($this->host);
+        }
+
         $this->socket = $this->blocking ? new BlockingClient($sock_type) : new CoroutineClient($sock_type);
-        $this->socket->set(['timeout' => $this->timeout]);
+        $this->socket->set($options);
         if (!$this->socket->connect($this->host, $this->port, $this->timeout)) {
             throw new TransferException("No se pudo conectar a {$this->host}:{$this->port}: " . swoole_strerror($this->socket->errCode));
         }
-        $this->logger?->info("Connected to {$this->host}:{$this->port}");
+        $this->logger?->info("Connected to {$this->host}:{$this->port}" . ($this->tls !== null ? ' (TLS/mTLS)' : ''));
     }
 
     /**

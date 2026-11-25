@@ -169,12 +169,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/Tabula17/satelles-nexus-utilis.git",
-                "reference": "436c9f92dbe62cdeac6ec26ed6524a8f1b10d2e7"
+                "reference": "d07ab50c56a3b0f5ea3562b79d31e861bb755fae"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Tabula17/satelles-nexus-utilis/zipball/436c9f92dbe62cdeac6ec26ed6524a8f1b10d2e7",
-                "reference": "436c9f92dbe62cdeac6ec26ed6524a8f1b10d2e7",
+                "url": "https://api.github.com/repos/Tabula17/satelles-nexus-utilis/zipball/d07ab50c56a3b0f5ea3562b79d31e861bb755fae",
+                "reference": "d07ab50c56a3b0f5ea3562b79d31e861bb755fae",
                 "shasum": "",
                 "mirrors": [
                     {
@@ -256,7 +256,7 @@
                 "source": "https://github.com/Tabula17/satelles-nexus-utilis/tree/main",
                 "issues": "https://github.com/Tabula17/satelles-nexus-utilis/issues"
             },
-            "time": "2026-11-17T15:44:01+00:00"
+            "time": "2026-11-25T12:46:56+00:00"
         },
         {
             "name": "xvii/satelles-utilis-proelio",

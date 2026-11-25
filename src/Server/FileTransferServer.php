@@ -36,6 +36,7 @@ final class FileTransferServer
     private PacketEncoder $encoder;
     private ChecksumVerifier $verifier;
     private ProcessJobManager $jobManager;
+    private readonly ServerTlsOptions $tls;
 
     /** @var array<int, FrameBuffer> Búferes de tramas de protocolo indexados por descriptor de archivo (fd). */
     private array $buffers = [];
@@ -45,6 +46,9 @@ final class FileTransferServer
 
     /** @var array<string, int> Mapeo de jobId a descriptor de archivo (fd) para notificación de resultados. */
     private array $jobFds = [];
+
+    /** @var array<string, array<string>> Archivos de entrada por job; nunca se borran como resultado. */
+    private array $jobInputs = [];
 
     /** @var (Closure(array): void)|null Callback ejecutado al completar una transferencia de archivo. */
     private ?Closure $doOnTransferComplete = null;
@@ -61,6 +65,7 @@ final class FileTransferServer
      * @param string $workDir Directorio temporal de trabajo para la ejecución de jobs.
      * @param LoggerInterface|null $logger Logger PSR-3 opcional para trazabilidad y depuración.
      * @param string|null $serverInputDir Directorio autorizado para archivos existentes; null deshabilita esta opción.
+     * @throws InvalidArgumentException Si mTLS está configurado sin ruta al CA.
      * @throws RuntimeException Si no se pueden crear los directorios de subida o trabajo.
      */
     public function __construct(
@@ -73,6 +78,7 @@ final class FileTransferServer
     {
         $this->encoder = new PacketEncoder();
         $this->verifier = new ChecksumVerifier();
+        $this->tls = ServerTlsOptions::fromConfig($tcpServerConfig);
         $registry = new ProcessJobRegistry();
         $this->jobManager = new ProcessJobManager($registry);
 
@@ -151,6 +157,9 @@ final class FileTransferServer
      */
     public function listen(string $host, int $port, int $sockType): self
     {
+        if ($this->tls->enabled) {
+            $sockType |= $this->tls->socketFlags;
+        }
         if (isset($this->swoole)) {
             $this->swoole->addlistener($host, $port, $sockType);
         } else {
@@ -178,13 +187,18 @@ final class FileTransferServer
         $serverOptions = array_merge([
             'worker_num' => swoole_cpu_num(),
             'package_max_length' => 20 * 1024 * 1024,
-        ], $this->tcpServerConfig->get('options') ?? []);
+        ], $this->tls->options);
+
+        $sockType = (int)($this->tcpServerConfig->get('type') ?? SWOOLE_SOCK_TCP);
+        if ($this->tls->enabled) {
+            $sockType |= $this->tls->socketFlags;
+        }
 
         $this->swoole = new Server(
             host: $this->tcpServerConfig->get('host'),
             port: $this->tcpServerConfig->get('port'),
             mode: $this->tcpServerConfig->get('mode') ?? SWOOLE_PROCESS,
-            sock_type: $this->tcpServerConfig->get('type') ?? SWOOLE_SOCK_TCP
+            sock_type: $sockType
         );
         while (!empty($this->listeners)) {
             $listener = array_shift($this->listeners);
@@ -195,7 +209,10 @@ final class FileTransferServer
         $this->swoole->on('Connect', fn($s, $fd) => $this->buffers[$fd] = new FrameBuffer());
         $this->swoole->on('Receive', fn($s, $fd, $rid, $data) => $this->handleReceive($s, $fd, $data));
         $this->swoole->on('Close', fn($s, $fd) => $this->handleClose($fd));
-        $this->logger?->info("Iniciando servidor de transferencia de archivos: {$this->tcpServerConfig->get('host')}:{$this->tcpServerConfig->get('port')}");
+        $tlsInfo = $this->tls->enabled
+            ? sprintf(' TLS/mTLS (verify_peer=%s)', !empty($this->tls->options['ssl_verify_peer']) ? 'on' : 'off')
+            : ' sin TLS';
+        $this->logger?->info("Iniciando servidor de transferencia de archivos: {$this->tcpServerConfig->get('host')}:{$this->tcpServerConfig->get('port')}{$tlsInfo}");
         $this->swoole->on('Start', fn($s) => $this->handleOnStart());
         $this->swoole->on('Shutdown', fn($s) => $this->handleOnStop());
         $this->swoole->start();
@@ -629,6 +646,7 @@ final class FileTransferServer
         };
 
         $this->jobFds[$jobId] = $fd;
+        $this->jobInputs[$jobId] = $inputFiles;
 
         if (ProcessJobMode::tryFrom($mode) === ProcessJobMode::ASYNC) {
             $server->send($fd, $this->encoder->encodeProcessQueued($jobId));
@@ -672,7 +690,10 @@ final class FileTransferServer
                 // Resultado archivo: hacer download al cliente
                 if ($result->hasFile()) {
                     $this->logger?->info("Job {$j->jobId} completed with file: {$result->outputFile}");
-                    $this->streamResultToClient($server, $fd, $j->jobId, $result->outputFile, true);
+                    $this->streamResultToClient(
+                        $server, $fd, $j->jobId, $result->outputFile, true,
+                        $this->jobInputs[$j->jobId] ?? []
+                    );
                 }
             });
         } catch (Throwable $exception) {
@@ -688,10 +709,22 @@ final class FileTransferServer
      * @param int $fd Descriptor de archivo del cliente.
      * @param string $jobId Identificador único del trabajo.
      * @param string $filePath Ruta local del archivo a transmitir.
+     * @param bool $deleteFile Si el archivo fue generado por el servidor, borrarlo tras la entrega.
+     * @param array<string> $protectedFiles Archivos de entrada que jamás se borran.
      * @throws RandomException
      */
-    private function streamResultToClient(Server $server, int $fd, string $jobId, string $filePath, bool $deleteFile = false): void
+    private function streamResultToClient(
+        Server $server,
+        int    $fd,
+        string $jobId,
+        string $filePath,
+        bool   $deleteFile = false,
+        array  $protectedFiles = []
+    ): void
     {
+        // Nunca borrar archivos que no sean generados por el propio servidor
+        // (por ejemplo, un serverInputFiles devuelto como resultado).
+        $deleteFile = $deleteFile && $this->isManagedResultFile($filePath, $protectedFiles);
         $transferId = $this->uuid();
         $fileSize = filesize($filePath);
         $sha256 = $this->verifier->hashFile($filePath);
@@ -724,7 +757,7 @@ final class FileTransferServer
                 $this->logger?->debug("Job {$jobId}. Not found client on {$fd}");
             }
             $this->logger?->info("Finished sending file for job {$jobId}");
-            unset($this->jobFds[$jobId]);
+            unset($this->jobFds[$jobId], $this->jobInputs[$jobId]);
 
         });
     }
@@ -771,7 +804,10 @@ final class FileTransferServer
 
         if ($result->hasFile()) {
             $this->jobFds[$jobId] = $fd;
-            $this->streamResultToClient($server, $fd, $jobId, $result->outputFile, true);
+            $this->streamResultToClient(
+                $server, $fd, $jobId, $result->outputFile, true,
+                $this->jobInputs[$jobId] ?? []
+            );
         } else {
             $server->send($fd, $this->encoder->encodeProcessResult($jobId, $result->toArray()));
             $this->jobManager->cleanup($jobId);
@@ -795,6 +831,31 @@ final class FileTransferServer
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
+
+    /**
+     * Indica si el archivo puede borrarse tras entregarlo: debe estar dentro
+     * de workDir y no ser uno de los archivos de entrada del job.
+     *
+     * @param array<string> $protectedFiles
+     */
+    private function isManagedResultFile(string $path, array $protectedFiles = []): bool
+    {
+        $file = realpath($path);
+        if ($file === false) {
+            return false;
+        }
+        foreach ($protectedFiles as $protected) {
+            if (realpath($protected) === $file) {
+                return false;
+            }
+        }
+        $root = realpath($this->workDir);
+        if ($root === false) {
+            return false;
+        }
+        $prefix = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        return str_starts_with($file, $prefix);
+    }
 
     /**
      * Genera un identificador único universal (UUID v4) compatible.
