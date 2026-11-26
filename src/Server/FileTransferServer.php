@@ -863,10 +863,8 @@ final class FileTransferServer
         if ($file === false) {
             return false;
         }
-        foreach ($protectedFiles as $protected) {
-            if (realpath($protected) === $file) {
-                return false;
-            }
+        if (array_any($protectedFiles, static fn($protected) => realpath($protected) === $file)) {
+            return false;
         }
         $root = realpath($this->workDir);
         if ($root === false) {
