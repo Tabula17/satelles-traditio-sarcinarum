@@ -223,6 +223,7 @@ final class FileTransferServer
             : ' sin TLS';
         $this->logger?->info("Iniciando servidor de transferencia de archivos: {$this->tcpServerConfig->get('host')}:{$this->tcpServerConfig->get('port')}{$tlsInfo}");
         $this->swoole->on('Start', fn($s) => $this->handleOnStart());
+        $this->swoole->on('BeforeShutdown', fn($s) => $this->handleOnBeforeStop());
         $this->swoole->on('Shutdown', fn($s) => $this->handleOnStop());
         $this->swoole->start();
     }
