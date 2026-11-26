@@ -58,6 +58,7 @@ final class FileTransferServer
 
     private array $onServerStart = [];
     private array $onServerStop = [];
+    private array $onBeforeServerStop = [];
 
     /**
      * @param TCPServerConfig $tcpServerConfig Configuración del servidor TCP (host, puerto, modo, opciones).
@@ -113,6 +114,14 @@ final class FileTransferServer
     {
         if (!in_array($cb, $this->onServerStart, true)) {
             $this->onServerStart[] = $cb;
+        }
+        return $this;
+    }
+
+    public function addOnBeforeStop(Closure $cb): self
+    {
+        if (!in_array($cb, $this->onBeforeServerStop, true)) {
+            $this->onBeforeServerStop[] = $cb;
         }
         return $this;
     }
@@ -221,6 +230,13 @@ final class FileTransferServer
     private function handleOnStart(): void
     {
         foreach ($this->onServerStart as $cb) {
+            $cb($this->swoole);
+        }
+    }
+
+    private function handleOnBeforeStop(): void
+    {
+        foreach ($this->onBeforeServerStop as $cb) {
             $cb($this->swoole);
         }
     }
