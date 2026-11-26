@@ -604,6 +604,7 @@ final class FileTransferServer
             }
             $path = realpath($prefix . $file);
             if ($path === false || !str_starts_with($path, $prefix) || !is_file($path) || !is_readable($path)) {
+                $this->logger?->error('Archivo del servidor no disponible o fuera del directorio autorizado, requerido: '. $file .', prefix: '.$prefix);
                 throw new InvalidArgumentException('Archivo del servidor no disponible o fuera del directorio autorizado');
             }
             $resolved[] = $path;
