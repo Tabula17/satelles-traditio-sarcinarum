@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Tabula17\Satelles\Traditio\Job;
 
+use Closure;
 use Tabula17\Satelles\Traditio\Exception\JobException;
 use Tabula17\Satelles\Utilis\Job\AbstractJobResult;
 
@@ -23,6 +24,7 @@ final class ProcessJobResult extends AbstractJobResult
         public readonly ?array  $outputData = null,
         public readonly ?string $errorMessage = null,
         public readonly float   $durationMs = 0.0,
+        public readonly ?Closure $outputCallback = null,
     )
     {
         $this->jobId = $jobId;
@@ -30,14 +32,14 @@ final class ProcessJobResult extends AbstractJobResult
         parent::__construct();
     }
 
-    public static function success(string $jobId, string|ProcessJobOutput $outputType, ?string $outputFile = null, ?array $outputData = null, float $durationMs = 0.0): self
+    public static function success(string $jobId, string|ProcessJobOutput $outputType, ?string $outputFile = null, ?array $outputData = null, float $durationMs = 0.0, ?Closure $outputCallback = null): self
     {
-        return new self(jobId: $jobId, success: true, outputType: $outputType, outputFile: $outputFile, outputData: $outputData, durationMs: $durationMs);
+        return new self(jobId: $jobId, success: true, outputType: $outputType, outputFile: $outputFile, outputData: $outputData, durationMs: $durationMs, outputCallback: $outputCallback);
     }
 
-    public static function failure(string $jobId, string $message, float $durationMs = 0.0): self
+    public static function failure(string $jobId, string $message, float $durationMs = 0.0, ?Closure $outputCallback = null): self
     {
-        return new self(jobId: $jobId, success: false, outputType: ProcessJobOutput::NONE, errorMessage: $message, durationMs: $durationMs);
+        return new self(jobId: $jobId, success: false, outputType: ProcessJobOutput::NONE, errorMessage: $message, durationMs: $durationMs, outputCallback: $outputCallback);
     }
 
     public function hasFile(): bool
