@@ -725,7 +725,7 @@ final class FileTransferServer
                     $this->logger?->info("Job {$j->jobId} completed with file: {$result->outputFile}");
                     $this->streamResultToClient(
                         $server, $fd, $j->jobId, $result->outputFile, true,
-                        $this->jobInputs[$j->jobId] ?? []
+                        $this->jobInputs[$j->jobId] ?? [], $result
                     );
                 } else {
                     throw new \Tabula17\Satelles\Utilis\Exception\RuntimeException("Job {$j->jobId} completed without result");
@@ -754,7 +754,8 @@ final class FileTransferServer
         string $jobId,
         string $filePath,
         bool   $deleteFile = false,
-        array  $protectedFiles = []
+        array  $protectedFiles = [],
+        ?ProcessJobResult $result = null
     ): void
     {
         // Nunca borrar archivos que no sean generados por el propio servidor
@@ -770,7 +771,7 @@ final class FileTransferServer
             |> (fn($x) => $this->encoder->encodeDownloadStart($transferId, $x, $fileSize, mime_content_type($filePath) ?: 'application/octet-stream', $chunkSize, $sha256))
             |> (static fn($x) => $server->send($fd, $x));
 
-        Coroutine::create(function () use ($deleteFile, $server, $fd, $filePath, $transferId, $chunkSize, $jobId) {
+        Coroutine::create(function () use ($result, $deleteFile, $server, $fd, $filePath, $transferId, $chunkSize, $jobId) {
             $engine = new ChunkEngine($chunkSize);
             $total = 0;
             foreach ($engine->readChunks($filePath) as $chunk) {
@@ -794,7 +795,7 @@ final class FileTransferServer
             $this->logger?->info("Finished sending file for job {$jobId}");
             unset($this->jobFds[$jobId], $this->jobInputs[$jobId]);
             if ($this->doOnJobFinished) {
-                ($this->doOnJobFinished)($jobId, ['file' => $filePath]);
+                ($this->doOnJobFinished)($jobId, $result);
             }
         });
     }
@@ -843,7 +844,7 @@ final class FileTransferServer
             $this->jobFds[$jobId] = $fd;
             $this->streamResultToClient(
                 $server, $fd, $jobId, $result->outputFile, true,
-                $this->jobInputs[$jobId] ?? []
+                $this->jobInputs[$jobId] ?? [], $result
             );
         } else {
             $server->send($fd, $this->encoder->encodeProcessResult($jobId, $result->toArray()));
