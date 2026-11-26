@@ -55,6 +55,7 @@ final class FileTransferServer
 
     /** @var (Closure(AbstractProcessJob, ProcessJobResult): void)|null Callback ejecutado al finalizar la ejecución de un job. */
     private ?Closure $doOnJobComplete = null;
+    private ?Closure $doOnJobFinished = null;
 
     private array $onServerStart = [];
     private array $onServerStop = [];
@@ -157,6 +158,13 @@ final class FileTransferServer
         $this->doOnJobComplete = $cb;
         return $this;
     }
+
+    public function onJobFinished(Closure $cb): self
+    {
+        $this->doOnJobFinished = $cb;
+        return $this;
+    }
+
 
     /**
      * @param string $host
@@ -706,6 +714,9 @@ final class FileTransferServer
                     $this->logger?->info("Job {$j->jobId} completed with result: " . json_encode($result->toArray()));
                     $server->send($fd, $this->encoder->encodeProcessResult($j->jobId, $result->toArray()));
                     unset($this->jobFds[$j->jobId]);
+                    if ($this->doOnJobFinished) {
+                        ($this->doOnJobFinished)($j->jobId, $result);
+                    }
                     return;
                 }
 
@@ -782,7 +793,9 @@ final class FileTransferServer
             }
             $this->logger?->info("Finished sending file for job {$jobId}");
             unset($this->jobFds[$jobId], $this->jobInputs[$jobId]);
-
+            if ($this->doOnJobFinished) {
+                ($this->doOnJobFinished)($jobId, ['file' => $filePath]);
+            }
         });
     }
 
