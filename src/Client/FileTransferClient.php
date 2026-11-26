@@ -188,7 +188,7 @@ final class FileTransferClient
         $this->send($this->encoder->encodeProcessRequest(
             $job->jobId, $job->getJobType(), $job->params,
             array_map('basename', $job->inputFiles),
-            $job->mode->value, $job->outputType->value, $filesMeta, $job->serverInputFiles
+            $job->mode->value, $job->outputType->value, $filesMeta, $job->serverInputFiles, $job->serverSubPath
         ));
 
         // Si hay archivos, esperar PROCESS_ACCEPT y subir chunks

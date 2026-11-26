@@ -47,6 +47,7 @@ abstract class AbstractProcessJob extends AbstractJob
         public readonly int               $maxAttempts = 3,
         public readonly int               $priority = 0,
         public readonly array             $serverInputFiles = [],
+        public readonly ?string           $serverSubPath = null,
     )
     {
         $this->jobId = $jobId ?? 12

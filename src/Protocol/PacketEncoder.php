@@ -111,7 +111,7 @@ final class PacketEncoder
 
     // ── Process ───────────────────────────────────────────────────────────
 
-    public function encodeProcessRequest(string $jobId, string $jobType, array $params, array $inputFileNames, string $mode, string $outputType, array $filesMeta = [], array $serverInputFiles = []): string
+    public function encodeProcessRequest(string $jobId, string $jobType, array $params, array $inputFileNames, string $mode, string $outputType, array $filesMeta = [], array $serverInputFiles = [], ?string $serverSubPath = null): string
     {
         echo "Encoding process request for job {$jobId} of type {$jobType}\n";
         return $this->frame(PacketType::PROCESS_REQUEST, json_encode([
@@ -119,6 +119,7 @@ final class PacketEncoder
             'input_files' => $inputFileNames,
             'input_files_meta' => $filesMeta,  // sha256+size por archivo
             'server_input_files' => $serverInputFiles,
+            'server_sub_path_input_files' => $serverSubPath,
             'mode' => $mode, 'output_type' => $outputType,
         ], JSON_THROW_ON_ERROR));
     }

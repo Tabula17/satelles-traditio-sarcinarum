@@ -519,6 +519,7 @@ final class FileTransferServer
         $params = (array)$packet->get('params', []);
         $inputFiles = (array)$packet->get('input_files', []);
         $filesMeta = (array)$packet->get('input_files_meta', []);
+        $serverSubPath = $packet->get('server_sub_path_input_files');
         $mode = $packet->get('mode', ProcessJobMode::SYNC->value);
         $outputType = $packet->get('output_type', ProcessJobOutput::FILE->value);
 
@@ -527,7 +528,7 @@ final class FileTransferServer
             if (!is_array($serverInputFiles) || !array_is_list($serverInputFiles)) {
                 throw new InvalidArgumentException('Lista de archivos del servidor inválida');
             }
-            $serverInputFiles = $this->resolveServerInputFiles($serverInputFiles);
+            $serverInputFiles = $this->resolveServerInputFiles($serverInputFiles, $serverSubPath);
         } catch (InvalidArgumentException $e) {
             $server->send($fd, $this->encoder->encodeProcessError($jobId, $e->getMessage()));
             return;
@@ -588,7 +589,7 @@ final class FileTransferServer
         $this->runJob($server, $fd, $jobId, $jobType, $params, $serverInputFiles, $mode, $outputType);
     }
 
-    private function resolveServerInputFiles(array $files): array
+    private function resolveServerInputFiles(array $files, ?string $subPath = null): array
     {
         if ($files === []) return [];
 
@@ -597,6 +598,9 @@ final class FileTransferServer
             throw new InvalidArgumentException('Directorio de archivos del servidor no configurado');
         }
         $prefix = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        if ($subPath) {
+            $prefix .= $subPath . DIRECTORY_SEPARATOR;
+        }
         $resolved = [];
         foreach ($files as $file) {
             if (!is_string($file) || $file === '' || str_contains($file, "\0") || str_starts_with($file, '/')) {
@@ -604,7 +608,7 @@ final class FileTransferServer
             }
             $path = realpath($prefix . $file);
             if ($path === false || !str_starts_with($path, $prefix) || !is_file($path) || !is_readable($path)) {
-                $this->logger?->error('Archivo del servidor no disponible o fuera del directorio autorizado, requerido: '. $file .', prefix: '.$prefix);
+                $this->logger?->error('Archivo del servidor no disponible o fuera del directorio autorizado, requerido: ' . $file . ', prefix: ' . $prefix);
                 throw new InvalidArgumentException('Archivo del servidor no disponible o fuera del directorio autorizado');
             }
             $resolved[] = $path;
