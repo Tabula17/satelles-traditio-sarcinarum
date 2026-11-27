@@ -11,6 +11,25 @@ use Tabula17\Satelles\Utilis\Config\TCPClientConfig;
 class FileTransferClientConfig extends TCPClientConfig
 {
     /**
+     * Igual que TCPClientConfig, pero admite también la ruta de un socket UNIX.
+     */
+    protected(set) string $host = 'localhost' {
+        set {
+            $cleanedHost = trim($value);
+            if ($cleanedHost === '') {
+                throw new InvalidArgumentException('El host no puede estar vacío');
+            }
+            if (filter_var($cleanedHost, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
+                || filter_var($cleanedHost, FILTER_VALIDATE_IP)
+                || self::isSocketPath($cleanedHost)) {
+                $this->host = $cleanedHost;
+                return;
+            }
+            throw new InvalidArgumentException(sprintf('El formato de host "%s" es inválido', $value));
+        }
+    }
+
+    /**
      * @param array<string, mixed>|null $options Opciones crudas para Swoole\Client::set().
      */
     public function __construct(
@@ -62,5 +81,10 @@ class FileTransferClientConfig extends TCPClientConfig
     public function tlsConfig(): ?ClientTlsConfig
     {
         return is_array($this->tls) ? ClientTlsConfig::fromArray($this->tls) : $this->tls;
+    }
+
+    private static function isSocketPath(string $host): bool
+    {
+        return str_contains($host, DIRECTORY_SEPARATOR) || str_contains($host, '\\');
     }
 }
