@@ -80,20 +80,24 @@ final class FileTransferClient
     }
 
     /**
-     * Establece la conexión TCP con el servidor.
+     * Establece la conexión con el servidor.
      *
      * @param int|null $sock_type Tipo de socket; null usa el de la configuración.
-     * @throws TransferException Si no se puede conectar al servidor o falta el puerto.
+     * @throws TransferException Si no se puede conectar o falta el puerto en socket que lo requiere.
      */
     public function connect(?int $sock_type = null): void
     {
         $host = $this->config->host;
         $port = $this->config->port;
-        if ($port === null) {
+        $sock_type ??= $this->config->type;
+
+        $requiresPort = $this->requiresPort($sock_type);
+        if ($requiresPort && $port === null) {
             throw new TransferException('Puerto del cliente no configurado');
         }
+        $connectPort = $requiresPort ? $port : 0;
+        $endpoint = $requiresPort ? "{$host}:{$connectPort}" : $host;
 
-        $sock_type ??= $this->config->type;
         $options = ['timeout' => $this->config->timeout] + $this->config->options;
         if ($this->tls !== null) {
             $sock_type |= SWOOLE_SSL;
@@ -102,10 +106,10 @@ final class FileTransferClient
 
         $this->socket = $this->isBlocking() ? new BlockingClient($sock_type) : new CoroutineClient($sock_type);
         $this->socket->set($options);
-        if (!$this->socket->connect($host, $port, $this->config->timeout)) {
-            throw new TransferException("No se pudo conectar a {$host}:{$port}: " . swoole_strerror($this->socket->errCode));
+        if (!$this->socket->connect($host, $connectPort, $this->config->timeout)) {
+            throw new TransferException("No se pudo conectar a {$endpoint}: " . swoole_strerror($this->socket->errCode));
         }
-        $this->config->logger?->info("Connected to {$host}:{$port}" . ($this->tls !== null ? ' (TLS/mTLS)' : ''));
+        $this->config->logger?->info("Connected to {$endpoint}" . ($this->tls !== null ? ' (TLS/mTLS)' : ''));
     }
 
     /**
@@ -318,6 +322,17 @@ final class FileTransferClient
     private function isBlocking(): bool
     {
         return !$this->config->async;
+    }
+
+    /**
+     * Los sockets UNIX usan la ruta como host y no requieren puerto.
+     */
+    private function requiresPort(int $sockType): bool
+    {
+        return match ($sockType & ~SWOOLE_SSL) {
+            SWOOLE_SOCK_UNIX_STREAM, SWOOLE_SOCK_UNIX_DGRAM => false,
+            default => true,
+        };
     }
 
     /**
