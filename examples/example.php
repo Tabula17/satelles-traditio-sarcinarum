@@ -10,6 +10,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Tabula17\Satelles\Traditio\Client\FileTransferClient;
+use Tabula17\Satelles\Traditio\Client\FileTransferClientConfig;
 use Tabula17\Satelles\Traditio\Job\AbstractProcessJob;
 use Tabula17\Satelles\Traditio\Job\ProcessJobHandlerInterface;
 use Tabula17\Satelles\Traditio\Job\ProcessJobMode;
@@ -217,7 +218,11 @@ if ($mode === 'client') {
     }
     echo "Convirtiendo {$input} → {$output}\n";
     run(function () use ($input, $output) {
-        $client = new FileTransferClient(host: '127.0.0.1', port: 9501, timeout: 120.0);
+        $client = new FileTransferClient(new FileTransferClientConfig(
+            host: '127.0.0.1',
+            port: 9501,
+            timeout: 120.0,
+        ));
         $client->connect();
 
         $result = $client->submitJob(
@@ -250,7 +255,10 @@ if ($mode === 'async') {
     }
 
     run(function () use ($tcp, $input) {
-        $client = new FileTransferClient(host: $tcp->host, port: $tcp->port);
+        $client = new FileTransferClient(new FileTransferClientConfig(
+            host: $tcp->host,
+            port: $tcp->port,
+        ));
         $client->connect();
 
         $job = new OdfConversionJob(

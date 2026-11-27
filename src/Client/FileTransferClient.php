@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Tabula17\Satelles\Traditio\Client;
 
+use InvalidArgumentException;
 use JsonException;
 use Psr\Log\LoggerInterface;
 use Swoole\Client as BlockingClient;
@@ -22,55 +23,89 @@ final class FileTransferClient
     private PacketEncoder $encoder;
     private ChecksumVerifier $verifier;
     private FrameBuffer $buffer;
+    private readonly FileTransferClientConfig $config;
     private readonly ?ClientTlsConfig $tls;
     /** @var Packet[] */
     private array $packetQueue = [];
 
     /**
-     * @param string $host Dirección IP o hostname del servidor TCP.
-     * @param int $port Puerto del servidor TCP.
-     * @param float $timeout Tiempo máximo de espera en segundos para operaciones de socket.
-     * @param int $chunkSize Tamaño de cada fragmento (chunk) en bytes para la transferencia de archivos.
-     * @param int $maxRetries Número máximo de reintentos por chunk en caso de fallo o NACK.
-     * @param bool $blocking Utiliza Swoole\Client fuera de un entorno de corrutinas.
-     * @param ClientTlsConfig|array<string, mixed>|null $tls Configuración TLS/mTLS; null conserva TCP en claro.
+     * @param FileTransferClientConfig|array<string, mixed>|string|null $host Configuración del cliente o, por compatibilidad, el host.
+     * @param int|null $port Puerto del servidor TCP (solo en la firma legacy).
+     * @param float|null $timeout Tiempo máximo de espera en segundos (solo en la firma legacy).
+     * @param int|null $chunkSize Tamaño de chunk en bytes (solo en la firma legacy).
+     * @param int|null $maxRetries Reintentos por chunk (solo en la firma legacy).
+     * @param bool|null $blocking Usa Swoole\Client fuera de corrutinas (solo en la firma legacy).
+     * @param ClientTlsConfig|array<string, mixed>|null $tls Configuración TLS/mTLS (solo en la firma legacy).
      */
     public function __construct(
-        private readonly string           $host,
-        private readonly int              $port,
-        private readonly float            $timeout = 30.0,
-        private readonly int              $chunkSize = ChunkEngine::DEFAULT_CHUNK_SIZE,
-        private readonly int              $maxRetries = 3,
-        private readonly ?LoggerInterface $logger = null,
-        private readonly bool             $blocking = false,
-        ClientTlsConfig|array|null        $tls = null
+        FileTransferClientConfig|array|string|null $host = null,
+        ?int                                      $port = null,
+        ?float                                    $timeout = null,
+        ?int                                      $chunkSize = null,
+        ?int                                      $maxRetries = null,
+        ?LoggerInterface                          $logger = null,
+        ?bool                                     $blocking = null,
+        ClientTlsConfig|array|null                $tls = null
     )
     {
+        if ($host instanceof FileTransferClientConfig) {
+            if ($port !== null || $timeout !== null || $chunkSize !== null || $maxRetries !== null
+                || $logger !== null || $blocking !== null || $tls !== null) {
+                throw new InvalidArgumentException('No se pueden mezclar FileTransferClientConfig con parámetros legacy');
+            }
+            $this->config = $host;
+        } elseif (is_array($host)) {
+            if ($port !== null || $timeout !== null || $chunkSize !== null || $maxRetries !== null
+                || $logger !== null || $blocking !== null || $tls !== null) {
+                throw new InvalidArgumentException('No se puede mezclar un array de configuración con parámetros legacy');
+            }
+            $this->config = FileTransferClientConfig::fromArray($host);
+        } else {
+            $this->config = new FileTransferClientConfig(
+                host: $host ?? 'localhost',
+                port: $port,
+                async: !($blocking ?? false),
+                timeout: $timeout ?? 30.0,
+                tls: $tls,
+                chunkSize: $chunkSize ?? ChunkEngine::DEFAULT_CHUNK_SIZE,
+                maxRetries: $maxRetries ?? 3,
+                logger: $logger,
+            );
+        }
+
         $this->encoder = new PacketEncoder();
         $this->verifier = new ChecksumVerifier();
         $this->buffer = new FrameBuffer();
-        $this->tls = is_array($tls) ? ClientTlsConfig::fromArray($tls) : $tls;
+        $this->tls = $this->config->tlsConfig();
     }
 
     /**
      * Establece la conexión TCP con el servidor.
      *
-     * @throws TransferException Si no se puede conectar al servidor.
+     * @param int|null $sock_type Tipo de socket; null usa el de la configuración.
+     * @throws TransferException Si no se puede conectar al servidor o falta el puerto.
      */
-    public function connect(int $sock_type = SWOOLE_SOCK_TCP): void
+    public function connect(?int $sock_type = null): void
     {
-        $options = ['timeout' => $this->timeout];
-        if ($this->tls !== null) {
-            $sock_type |= SWOOLE_SSL;
-            $options += $this->tls->toSwooleOptions($this->host);
+        $host = $this->config->host;
+        $port = $this->config->port;
+        if ($port === null) {
+            throw new TransferException('Puerto del cliente no configurado');
         }
 
-        $this->socket = $this->blocking ? new BlockingClient($sock_type) : new CoroutineClient($sock_type);
-        $this->socket->set($options);
-        if (!$this->socket->connect($this->host, $this->port, $this->timeout)) {
-            throw new TransferException("No se pudo conectar a {$this->host}:{$this->port}: " . swoole_strerror($this->socket->errCode));
+        $sock_type ??= $this->config->type;
+        $options = ['timeout' => $this->config->timeout] + $this->config->options;
+        if ($this->tls !== null) {
+            $sock_type |= SWOOLE_SSL;
+            $options = array_merge($options, $this->tls->toSwooleOptions($host));
         }
-        $this->logger?->info("Connected to {$this->host}:{$this->port}" . ($this->tls !== null ? ' (TLS/mTLS)' : ''));
+
+        $this->socket = $this->isBlocking() ? new BlockingClient($sock_type) : new CoroutineClient($sock_type);
+        $this->socket->set($options);
+        if (!$this->socket->connect($host, $port, $this->config->timeout)) {
+            throw new TransferException("No se pudo conectar a {$host}:{$port}: " . swoole_strerror($this->socket->errCode));
+        }
+        $this->config->logger?->info("Connected to {$host}:{$port}" . ($this->tls !== null ? ' (TLS/mTLS)' : ''));
     }
 
     /**
@@ -103,14 +138,14 @@ final class FileTransferClient
         $filename = basename($localPath);
         $mimeType = mime_content_type($localPath) ?: 'application/octet-stream';
 
-        $this->send($this->encoder->encodeUploadRequest($filename, $fileSize, $mimeType, $this->chunkSize, $sha256));
+        $this->send($this->encoder->encodeUploadRequest($filename, $fileSize, $mimeType, $this->config->chunkSize, $sha256));
         $accept = $this->receiveExpecting(PacketType::UPLOAD_ACCEPT);
         $transferId = $accept->require('transfer_id');
         $startFrom = (int)$accept->require('resume_from_offset');
 
         $this->sendChunks($localPath, $transferId, $startFrom);
 
-        $engine = new ChunkEngine($this->chunkSize);
+        $engine = new ChunkEngine($this->config->chunkSize);
         $totalChunks = $engine->totalChunks($fileSize);
         $this->send($this->encoder->encodeUploadDone($transferId, $totalChunks));
 
@@ -183,7 +218,7 @@ final class FileTransferClient
             'sha256' => $this->verifier->hashFile($f),
             'size' => filesize($f),
         ], $job->inputFiles);
-        $this->logger?->info("Submitting job {$job->getJobType()} (mode: {$job->mode->value})");
+        $this->config->logger?->info("Submitting job {$job->getJobType()} (mode: {$job->mode->value})");
         // Enviar PROCESS_REQUEST
         $this->send($this->encoder->encodeProcessRequest(
             $job->jobId, $job->getJobType(), $job->params,
@@ -193,17 +228,17 @@ final class FileTransferClient
 
         // Si hay archivos, esperar PROCESS_ACCEPT y subir chunks
         if ($job->hasInputFiles()) {
-            $this->logger?->info("Uploading input files");
+            $this->config->logger?->info("Uploading input files");
             $accept = $this->receiveExpecting(PacketType::PROCESS_ACCEPT, PacketType::PROCESS_ERROR);
-            $this->logger?->info("Input files upload accepted {$accept->type->name}");
+            $this->config->logger?->info("Input files upload accepted {$accept->type->name}");
 
             if ($accept->type === PacketType::PROCESS_ERROR) {
                 throw new TransferException("Job rechazado: " . $accept->get('message'));
             }
-            $this->logger?->info("Input files uploaded: " . implode("\n", $job->inputFiles));
+            $this->config->logger?->info("Input files uploaded: " . implode("\n", $job->inputFiles));
             foreach ($job->inputFiles as $filePath) {
                 $this->sendChunks($filePath, $job->jobId, 0);
-                $engine = new ChunkEngine($this->chunkSize);
+                $engine = new ChunkEngine($this->config->chunkSize);
                 $this->send($this->encoder->encodeUploadDone($job->jobId, $engine->totalChunks(filesize($filePath))));
             }
         }
@@ -278,6 +313,14 @@ final class FileTransferClient
     // ── Internals ─────────────────────────────────────────────────────────
 
     /**
+     * El cliente de corrutinas se usa cuando la configuración está en modo async.
+     */
+    private function isBlocking(): bool
+    {
+        return !$this->config->async;
+    }
+
+    /**
      * Espera el resultado del trabajo procesando paquetes de progreso, resultados o flujos de descarga.
      *
      * @param string $jobId Identificador único del trabajo.
@@ -289,7 +332,7 @@ final class FileTransferClient
      */
     private function waitForResult(string $jobId, ?string $outputPath, ?callable $onProgress): ProcessJobResult
     {
-        $this->logger?->info("Waiting for job result {$jobId}");
+        $this->config->logger?->info("Waiting for job result {$jobId}");
         while (true) {
             $pkt = $this->receiveExpecting(
                 PacketType::PROCESS_PROCESSING,
@@ -299,7 +342,7 @@ final class FileTransferClient
                 PacketType::DOWNLOAD_START,
                 PacketType::TRANSFER_ERROR
             );
-            $this->logger?->info("Received packet: {$pkt->type->name}");
+            $this->config->logger?->info("Received packet: {$pkt->type->name}");
             if ($pkt->type === PacketType::PROCESS_ERROR || $pkt->type === PacketType::TRANSFER_ERROR) {
                 throw new TransferException("Job falló: " . $pkt->get('message'));
             }
@@ -365,10 +408,10 @@ final class FileTransferClient
      */
     private function sendChunks(string $filePath, string $transferId, int $startOffset): void
     {
-        $engine = new ChunkEngine($this->chunkSize);
+        $engine = new ChunkEngine($this->config->chunkSize);
         foreach ($engine->readChunks($filePath, $startOffset) as $chunk) {
             $attempt = 0;
-            while ($attempt < $this->maxRetries) {
+            while ($attempt < $this->config->maxRetries) {
                 $this->send($this->encoder->encodeDataChunk($transferId, $chunk['seq_no'], $chunk['offset'], $chunk['data']));
                 $ack = $this->receiveExpecting(PacketType::CHUNK_ACK, PacketType::CHUNK_NACK);
                 if ($ack->type === PacketType::CHUNK_ACK) {
@@ -376,8 +419,8 @@ final class FileTransferClient
                 }
                 $attempt++;
             }
-            if ($attempt === $this->maxRetries) {
-                throw new TransferException("Chunk #{$chunk['seq_no']} rechazado {$this->maxRetries} veces");
+            if ($attempt === $this->config->maxRetries) {
+                throw new TransferException("Chunk #{$chunk['seq_no']} rechazado {$this->config->maxRetries} veces");
             }
         }
     }
@@ -399,7 +442,7 @@ final class FileTransferClient
             }
             $offset += $sent;
         }
-        $this->logger?->info("Sent: " . strlen($frame) . " bytes");
+        $this->config->logger?->info("Sent: " . strlen($frame) . " bytes");
     }
 
     /**
@@ -425,9 +468,9 @@ final class FileTransferClient
                 continue;
             }
 
-            $data = $this->blocking
-                ? $this->socket->recv($this->chunkSize + 256)
-                : $this->socket->recv($this->timeout);
+            $data = $this->isBlocking()
+                ? $this->socket->recv($this->config->chunkSize + 256)
+                : $this->socket->recv($this->config->timeout);
             if ($data === '' || $data === false) {
                 throw new TransferException("Conexión cerrada inesperadamente");
             }

@@ -81,10 +81,11 @@ $server->useJobRegistry($registry)->start();
 
 ```php
 use Tabula17\Satelles\Traditio\Client\FileTransferClient;
+use Tabula17\Satelles\Traditio\Client\FileTransferClientConfig;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $client = new FileTransferClient(host: '127.0.0.1', port: 9501);
+    $client = new FileTransferClient(new FileTransferClientConfig(host: '127.0.0.1', port: 9501));
     $client->connect();
 
     $job = new MyJob(
@@ -106,7 +107,11 @@ run(function () {
 Para usar el cliente fuera de una corrutina, selecciona el socket bloqueante:
 
 ```php
-$client = new FileTransferClient(host: '127.0.0.1', port: 9501, blocking: true);
+$client = new FileTransferClient(new FileTransferClientConfig(
+    host: '127.0.0.1',
+    port: 9501,
+    async: false,
+));
 $client->connect();
 try {
     $result = $client->submitJob($job, '/path/local/result.pdf');
@@ -140,7 +145,7 @@ $server->start();
 ```
 
 ```php
-$client = new FileTransferClient(
+$client = new FileTransferClient(new FileTransferClientConfig(
     host: 'sft.internal',
     port: 9501,
     tls: [
@@ -149,7 +154,7 @@ $client = new FileTransferClient(
         'keyFile' => '/etc/sft/client-a.key',
         'hostName' => 'sft.internal', // debe coincidir con el SAN del certificado del servidor
     ],
-);
+));
 $client->connect();
 ```
 
@@ -157,7 +162,7 @@ Si solo querés cifrado y verificar el servidor, omití `ssl_client_cert_file`/`
 
 `ssl_client_cert_file` es la **ruta al CA** dentro de `TCPSSLConfig` (también se acepta en `options` por compatibilidad). Si falta y `ssl_verify_peer` está activo, el servidor falla temprano con un mensaje claro en lugar de arrancar en claro.
 
-El modo de socket es independiente de `ProcessJobMode`: un job `ASYNC` también puede enviarse con el cliente bloqueante. Por defecto se sigue usando el cliente de corrutinas.
+El modo de socket es independiente de `ProcessJobMode`: un job `ASYNC` también puede enviarse con el cliente bloqueante. Por defecto se sigue usando el cliente de corrutinas (`async: true`). La firma anterior con argumentos `host:`, `port:`, `timeout:`, `blocking:`, etc. se mantiene como compatibilidad.
 
 ### Procesar archivos existentes en el servidor
 

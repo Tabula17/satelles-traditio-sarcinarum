@@ -169,12 +169,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/Tabula17/satelles-nexus-utilis.git",
-                "reference": "d07ab50c56a3b0f5ea3562b79d31e861bb755fae"
+                "reference": "6129180d4189619dce4ccf39522e59a6a62c6ff2"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Tabula17/satelles-nexus-utilis/zipball/d07ab50c56a3b0f5ea3562b79d31e861bb755fae",
-                "reference": "d07ab50c56a3b0f5ea3562b79d31e861bb755fae",
+                "url": "https://api.github.com/repos/Tabula17/satelles-nexus-utilis/zipball/6129180d4189619dce4ccf39522e59a6a62c6ff2",
+                "reference": "6129180d4189619dce4ccf39522e59a6a62c6ff2",
                 "shasum": "",
                 "mirrors": [
                     {
@@ -256,7 +256,7 @@
                 "source": "https://github.com/Tabula17/satelles-nexus-utilis/tree/main",
                 "issues": "https://github.com/Tabula17/satelles-nexus-utilis/issues"
             },
-            "time": "2026-11-25T12:46:56+00:00"
+            "time": "2026-11-27T15:03:04+00:00"
         },
         {
             "name": "xvii/satelles-utilis-proelio",
@@ -264,12 +264,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/Tabula17/satelles-utilis-proelio.git",
-                "reference": "c3eb6de51429c05a15788bf2bd6d4e86e48b0622"
+                "reference": "7b6865c594f0dc5586a20c5a5b6cb895033c8a10"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Tabula17/satelles-utilis-proelio/zipball/c3eb6de51429c05a15788bf2bd6d4e86e48b0622",
-                "reference": "c3eb6de51429c05a15788bf2bd6d4e86e48b0622",
+                "url": "https://api.github.com/repos/Tabula17/satelles-utilis-proelio/zipball/7b6865c594f0dc5586a20c5a5b6cb895033c8a10",
+                "reference": "7b6865c594f0dc5586a20c5a5b6cb895033c8a10",
                 "shasum": "",
                 "mirrors": [
                     {
@@ -328,7 +328,7 @@
                 "source": "https://github.com/Tabula17/satelles-utilis-proelio/tree/main",
                 "issues": "https://github.com/Tabula17/satelles-utilis-proelio/issues"
             },
-            "time": "2026-11-19T14:58:06+00:00"
+            "time": "2026-11-26T13:46:11+00:00"
         }
     ],
     "packages-dev": [
@@ -399,12 +399,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/nikic/PHP-Parser.git",
-                "reference": "24c72b4d84130ea4ae01b926631faf53f6aea7e0"
+                "reference": "629652bf65b156ccfd9efdab721a18a265dc0cde"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/24c72b4d84130ea4ae01b926631faf53f6aea7e0",
-                "reference": "24c72b4d84130ea4ae01b926631faf53f6aea7e0",
+                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/629652bf65b156ccfd9efdab721a18a265dc0cde",
+                "reference": "629652bf65b156ccfd9efdab721a18a265dc0cde",
                 "shasum": ""
             },
             "require": {
@@ -449,7 +449,7 @@
                 "issues": "https://github.com/nikic/PHP-Parser/issues",
                 "source": "https://github.com/nikic/PHP-Parser/tree/master"
             },
-            "time": "2026-11-22T11:40:28+00:00"
+            "time": "2026-11-27T09:54:45+00:00"
         },
         {
             "name": "phar-io/manifest",
