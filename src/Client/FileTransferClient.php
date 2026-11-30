@@ -99,7 +99,8 @@ final class FileTransferClient
         $endpoint = $requiresPort ? "{$host}:{$connectPort}" : $host;
 
         $options = ['timeout' => $this->config->timeout] + $this->config->options;
-        if ($this->tls !== null) {
+        $tlsActive = $this->tls !== null && $this->supportsTls($sock_type);
+        if ($tlsActive) {
             $sock_type |= SWOOLE_SSL;
             $options = array_merge($options, $this->tls->toSwooleOptions($host));
         }
@@ -109,7 +110,7 @@ final class FileTransferClient
         if (!$this->socket->connect($host, $connectPort, $this->config->timeout)) {
             throw new TransferException("No se pudo conectar a {$endpoint}: " . swoole_strerror($this->socket->errCode));
         }
-        $this->config->logger?->info("Connected to {$endpoint}" . ($this->tls !== null ? ' (TLS/mTLS)' : ''));
+        $this->config->logger?->info("Connected to {$endpoint}" . ($tlsActive ? ' (TLS/mTLS)' : ''));
     }
 
     /**
@@ -332,6 +333,17 @@ final class FileTransferClient
         return match ($sockType & ~SWOOLE_SSL) {
             SWOOLE_SOCK_UNIX_STREAM, SWOOLE_SOCK_UNIX_DGRAM => false,
             default => true,
+        };
+    }
+
+    /**
+     * TLS solo aplica a sockets TCP; los UNIX son transporte local en claro.
+     */
+    private function supportsTls(int $sockType): bool
+    {
+        return match ($sockType & ~SWOOLE_SSL) {
+            SWOOLE_SOCK_TCP, SWOOLE_SOCK_TCP6 => true,
+            default => false,
         };
     }
 

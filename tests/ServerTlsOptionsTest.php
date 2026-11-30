@@ -57,6 +57,28 @@ final class ServerTlsOptionsTest extends TestCase
         self::assertSame(2, $tls->options['worker_num']);
     }
 
+    public function testTlsFlagsAreOnlyAppliedToTcpSockets(): void
+    {
+        $config = new TCPServerConfig(
+            host: '127.0.0.1',
+            port: 9501,
+            ssl: TCPSSLConfig::fromArray([
+                'ssl_cert_file' => $this->tempFile(),
+                'ssl_key_file' => $this->tempFile(),
+                'ssl_verify_peer' => false,
+            ]),
+        );
+        $tls = ServerTlsOptions::fromConfig($config);
+
+        self::assertTrue($tls->enabled);
+        self::assertSame(SWOOLE_SSL, $tls->socketFlagsFor(SWOOLE_SOCK_TCP));
+        self::assertSame(SWOOLE_SSL, $tls->socketFlagsFor(SWOOLE_SOCK_TCP6));
+        self::assertSame(0, $tls->socketFlagsFor(SWOOLE_SOCK_UNIX_STREAM));
+        self::assertSame(0, $tls->socketFlagsFor(SWOOLE_SOCK_UNIX_DGRAM));
+        self::assertSame(0, $tls->socketFlagsFor(SWOOLE_SOCK_UDP));
+        self::assertSame(SWOOLE_SSL, $tls->socketFlagsFor(SWOOLE_SOCK_TCP | SWOOLE_SSL));
+    }
+
     public function testCaPathFromOptionsIsStillHonoured(): void
     {
         $cert = $this->tempFile();

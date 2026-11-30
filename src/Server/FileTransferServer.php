@@ -174,9 +174,7 @@ final class FileTransferServer
      */
     public function listen(string $host, int $port, int $sockType): self
     {
-        if ($this->tls->enabled) {
-            $sockType |= $this->tls->socketFlags;
-        }
+        $sockType |= $this->tls->socketFlagsFor($sockType);
         if (isset($this->swoole)) {
             $this->swoole->addlistener($host, $port, $sockType);
         } else {
@@ -207,9 +205,7 @@ final class FileTransferServer
         ], $this->tls->options);
 
         $sockType = (int)($this->tcpServerConfig->get('type') ?? SWOOLE_SOCK_TCP);
-        if ($this->tls->enabled) {
-            $sockType |= $this->tls->socketFlags;
-        }
+        $sockType |= $this->tls->socketFlagsFor($sockType);
 
         $this->swoole = new Server(
             host: $this->tcpServerConfig->get('host'),

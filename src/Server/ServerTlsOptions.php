@@ -30,6 +30,22 @@ final class ServerTlsOptions
     {
     }
 
+    /**
+     * Devuelve los flags TLS solo para sockets donde Swoole puede negociar TLS.
+     * Los listeners UNIX son de transporte local y deben permanecer en claro.
+     */
+    public function socketFlagsFor(int $sockType): int
+    {
+        if (!$this->enabled) {
+            return 0;
+        }
+
+        return match ($sockType & ~SWOOLE_SSL) {
+            SWOOLE_SOCK_TCP, SWOOLE_SOCK_TCP6 => $this->socketFlags,
+            default => 0,
+        };
+    }
+
     public static function fromConfig(TCPServerConfig $config): self
     {
         $base = (array)($config->get('options') ?? []);

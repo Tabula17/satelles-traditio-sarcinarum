@@ -164,6 +164,8 @@ Si solo querés cifrado y verificar el servidor, omití `ssl_client_cert_file`/`
 
 El modo de socket es independiente de `ProcessJobMode`: un job `ASYNC` también puede enviarse con el cliente bloqueante. Por defecto se sigue usando el cliente de corrutinas (`async: true`). La firma anterior con argumentos `host:`, `port:`, `timeout:`, `blocking:`, etc. se mantiene como compatibilidad.
 
+TLS se aplica solo a listeners TCP. Los listeners UNIX agregados con `listen($socketPath, 0, SWOOLE_UNIX_STREAM)` permanecen en claro y el cliente tampoco negocia TLS aunque tenga certificados configurados.
+
 ### Procesar archivos existentes en el servidor
 
 Habilita un directorio dedicado de archivos de entrada al construir el servidor:
