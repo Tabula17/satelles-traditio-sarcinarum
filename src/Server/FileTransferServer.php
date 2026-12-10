@@ -707,7 +707,7 @@ final class FileTransferServer
                 // Resultado JSON o void: enviar directo
                 if ($result->isVoid() || $result->hasData()) {
                     $this->logger?->debug("Job {$j->jobId} result: " . (get_class($result) ?? 'null'));
-                    $this->logger?->info("Job {$j->jobId} completed with result: " . json_encode($result->toArray()));
+                    $this->logger?->info("Job {$j->jobId} completed with result.");
                     $server->send($fd, $this->encoder->encodeProcessResult($j->jobId, $result->toArray()));
                     unset($this->jobFds[$j->jobId]);
                     if ($this->doOnJobFinished) {
@@ -745,12 +745,12 @@ final class FileTransferServer
      * @throws RandomException
      */
     private function streamResultToClient(
-        Server $server,
-        int    $fd,
-        string $jobId,
-        string $filePath,
-        bool   $deleteFile = false,
-        array  $protectedFiles = [],
+        Server            $server,
+        int               $fd,
+        string            $jobId,
+        string            $filePath,
+        bool              $deleteFile = false,
+        array             $protectedFiles = [],
         ?ProcessJobResult $result = null
     ): void
     {
