@@ -683,7 +683,11 @@ final class FileTransferServer
         try {
             $this->jobManager->dispatch($job, function (AbstractProcessJob $j, ProcessJobResult $result, ?Throwable $err) use ($server) {
                 $fd = $this->jobFds[$j->jobId] ?? null;
-                $this->logger?->info("Job {$j->jobId} finished: " . ($result->success ? 'OK' : 'ERROR'));
+                if($result->success) {
+                    $this->logger?->info("Job {$j->jobId} finished: OK" );
+                }else{
+                    $this->logger?->error("Job {$j->jobId} finished: ERROR", $j->toArray() );
+                }
                 if ($this->doOnJobComplete) {
                     ($this->doOnJobComplete)($j, $result);
                 }
