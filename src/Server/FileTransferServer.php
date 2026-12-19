@@ -686,7 +686,7 @@ final class FileTransferServer
                 if($result->success) {
                     $this->logger?->info("Job {$j->jobId} finished: OK" );
                 }else{
-                    $this->logger?->error("Job {$j->jobId} finished: ERROR", $j->toArray() );
+                    $this->logger?->error("Job {$j->jobId} finished: ERROR", $result->toArray() );
                 }
                 if ($this->doOnJobComplete) {
                     ($this->doOnJobComplete)($j, $result);
