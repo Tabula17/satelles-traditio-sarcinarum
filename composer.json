@@ -5,8 +5,12 @@
   "license": "MIT",
   "repositories": [
     {
-      "type": "composer",
-      "url": "https://tabula17.repo.repman.io"
+      "type": "vcs",
+      "url": "git@github.com:Tabula17/satelles-utilis-proelio.git"
+    },
+    {
+      "type": "vcs",
+      "url": "git@github.com:Tabula17/satelles-nexus-utilis.git"
     }
   ],
   "minimum-stability": "dev",
